@@ -104,8 +104,9 @@ fast local storage. WAL does not work well on a network mount.
   year 0.004 s, week 0.01 s. See Known gaps.
 - **The database grows.** Each row holds the full `raw_json` (about 750 bytes in the test), so four months were 1.1 GB, about 3 GB
   for a year. The program deletes nothing. See Known gaps.
-- **Energy for a period** is `MAX(total_power_import_kwh) - MIN(total_power_import_kwh)` over the live rows of the period, plus
-  the matching `historical_kwh` values. The program does not count exported energy.
+- **Energy for a period** is `MAX(total_power_import_kwh) - MIN(total_power_import_kwh)` over the live rows of the period for the
+  day and week cards. The month and year cards (and the month and year views) add up the daily totals, including the energy
+  between the last counter of one day and the first of the next, plus the matching `historical_kwh` values. The program does not count exported energy.
 - **Standby load** is the 15th percentile of the positive power values. The standby kWh is that power times the hours. For day
   and now, one point is one minute. For week, month and year the power is the average of the standby powers of the days, weighted by
   their samples with a positive power, and the hours are the number of those samples times `HW_POLL_INTERVAL_SEC` divided by 3600.

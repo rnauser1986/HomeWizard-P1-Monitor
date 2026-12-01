@@ -254,6 +254,22 @@ class GapTests(unittest.TestCase):
         rollup.add_gaps(days)
         self.assertEqual(days[1]["gap_kwh"], 0.0)
 
+    def test_the_use_over_midnight_of_a_month_or_year_boundary_goes_to_the_later_period(self):
+        rollup = fresh("rollup")
+        days = [
+            {"day_local": "2026-11-30", "kwh": 1.0, "kwh_first": 100.0, "kwh_last": 101.0},
+            {"day_local": "2026-12-01", "kwh": 2.0, "kwh_first": 103.0, "kwh_last": 105.0},
+            {"day_local": "2027-01-01", "kwh": 1.0, "kwh_first": 106.0, "kwh_last": 107.0},
+        ]
+        rollup.add_gaps(days)
+        for d in days:
+            d.update({"v1_avg": None, "v2_avg": None, "v3_avg": None, "a1_max": None, "a2_max": None, "a3_max": None, "n_pos": 0, "sb_p15_w": None})
+        month = rollup.group(days, 7)
+        year = rollup.group(days, 4)
+        self.assertEqual((month["2026-11"]["kwh"], month["2026-12"]["kwh"], month["2027-01"]["kwh"]), (1.0, 4.0, 2.0))
+        # The year total is the highest minus the lowest counter, for each year with its own first gap.
+        self.assertEqual((year["2026"]["kwh"], year["2027"]["kwh"]), (5.0, 2.0))
+
 
 class GroupTests(unittest.TestCase):
     def setUp(self):
