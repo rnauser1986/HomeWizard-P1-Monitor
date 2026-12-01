@@ -222,12 +222,10 @@ class NotNullTests(unittest.TestCase):
 
 
 class WeekStandbyTests(unittest.TestCase):
-    def test_the_week_gives_the_same_standby_as_its_days(self):
+    def test_the_week_gives_the_same_standby_as_the_days_of_the_week(self):
         api = fresh("api_server")
         now = utc_now()
-        rows = []
-        for ago, base in ((1, 1000.0), (0, 1002.0)):
-            rows += day_rows(now, ago, base)
+        rows = day_rows(now, 1, 1000.0) + [{**r, "w": r["w"] * 3} for r in day_rows(now, 0, 1002.0)]   # different powers on the two days
         path = make_db(rows)
         with mock.patch.object(api, "DB", path):
             week = api.history("week", {})
@@ -236,8 +234,11 @@ class WeekStandbyTests(unittest.TestCase):
                 days = fresh("rollup").days_with_live(conn.cursor())
             finally:
                 conn.close()
-        sb = fresh("rollup").group(days, 0)[""]
-        self.assertEqual((week["standby_w"], week["standby_kwh"]), (sb["standby_w"], sb["standby_kwh"]))
+        # Only the days of the week count. On a Monday, yesterday belongs to the week before.
+        days = [d for d in days if week["start_date"] <= d["day_local"] <= week["end_date"]]
+        sb = fresh("rollup").group(days, 0).get("", {})
+        self.assertEqual((week["standby_w"], week["standby_kwh"]), (sb.get("standby_w", 0), sb.get("standby_kwh", 0.0)))
+        self.assertGreater(len(days), 0)
 
 
 class GapTests(unittest.TestCase):
