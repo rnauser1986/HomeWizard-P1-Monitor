@@ -69,6 +69,9 @@ ALARM_VOLTAGE_HIGH_V = float(os.getenv("HW_ALARM_VOLTAGE_HIGH_V", "245.0"))
 ALARM_VOLTAGE_NEED = int(os.getenv("HW_ALARM_VOLTAGE_NEED", "3"))
 ALARM_VOLTAGE_COOLDOWN = int(os.getenv("HW_ALARM_VOLTAGE_COOLDOWN", "1800"))
 
+# Language of the pages and the alarm texts: a pack lang/<code>.json (en and sv come with the program).
+LANGUAGE = os.getenv("HW_LANG", "en").strip().lower() or "en"
+
 # Power quality
 PQ_POWER_PEAK_W = float(os.getenv("HW_PQ_POWER_PEAK_W", "9500.0"))
 PQ_DV_WARN_V = float(os.getenv("HW_PQ_DV_WARN_V", "8.0"))

@@ -6,6 +6,7 @@ from config import (
     ALARM_VOLTAGE_LOW_V as LOW_V,
     ALARM_VOLTAGE_NEED as NEED,
 )
+from i18n import t
 from notify_signal import send_signal
 
 _state = {
@@ -41,9 +42,10 @@ def check_voltage(v1, v2, v3):
                 st_low["last"] = now
                 low_min = st_low["extreme"]
                 st_low["extreme"] = None
-                msg = (
-                    f"HomeWizard warning: phase L{phase} voltage < {LOW_V:.0f} V "
-                    f"(now {fval:.1f} V, lowest {low_min:.1f} V; L1={v1} V, L2={v2} V, L3={v3} V)"
+                msg = t(
+                    "HomeWizard warning: phase L{phase} voltage < {limit:.0f} V "
+                    "(now {now:.1f} V, lowest {lowest:.1f} V; L1={v1} V, L2={v2} V, L3={v3} V)",
+                    phase=phase, limit=LOW_V, now=fval, lowest=low_min, v1=v1, v2=v2, v3=v3,
                 )
                 print(f"[VOLTAGE_LOW] {msg}", flush=True)
                 send_signal(msg)
@@ -60,9 +62,10 @@ def check_voltage(v1, v2, v3):
                 st_high["last"] = now
                 high_max = st_high["extreme"]
                 st_high["extreme"] = None
-                msg = (
-                    f"HomeWizard warning: phase L{phase} voltage > {HIGH_V:.0f} V "
-                    f"(now {fval:.1f} V, highest {high_max:.1f} V; L1={v1} V, L2={v2} V, L3={v3} V)"
+                msg = t(
+                    "HomeWizard warning: phase L{phase} voltage > {limit:.0f} V "
+                    "(now {now:.1f} V, highest {highest:.1f} V; L1={v1} V, L2={v2} V, L3={v3} V)",
+                    phase=phase, limit=HIGH_V, now=fval, highest=high_max, v1=v1, v2=v2, v3=v3,
                 )
                 print(f"[VOLTAGE_HIGH] {msg}", flush=True)
                 send_signal(msg)

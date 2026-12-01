@@ -12,7 +12,8 @@ RUN apt-get update \
 WORKDIR /app
 COPY --chown=hw:hw config.py collector.py api_server.py notify_signal.py tariff_mod.py \
      pq_data.py pq_page.py alarm_imbalance.py alarm_phase_amp.py alarm_spike.py \
-     alarm_stale.py alarm_voltage.py rollup.py ui.html ./
+     alarm_stale.py alarm_voltage.py rollup.py i18n.py ui.html ./
+COPY --chown=hw:hw lang ./lang
 
 # The files a release install takes from the image (install/get.sh): the compose file and the setup script.
 COPY --chown=hw:hw install/docker-setup.sh /app/install/docker-setup.sh

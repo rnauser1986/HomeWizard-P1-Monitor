@@ -12,6 +12,7 @@ from alarm_spike import check_spike
 from alarm_stale import check_stale
 from alarm_voltage import check_voltage
 import rollup
+from i18n import PROBLEM
 from pq_data import sync_minutes, update_minute
 from config import (
     DB_PATH,
@@ -163,6 +164,8 @@ def warn_if_not_set_up():
         print("[CONFIG] Signal is not set up. Alarms go to the log only.", flush=True)
     if HOMEWIZARD_URL == EXAMPLE_METER_URL:
         print("[CONFIG] HW_METER_URL is still the example address.", flush=True)
+    if PROBLEM:
+        print(f"[CONFIG] {PROBLEM}", flush=True)
 
 
 def poll_once(conn):

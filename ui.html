@@ -272,7 +272,7 @@ ct.innerHTML='MONTH ('+d.unit+')'+mlbl+' <button type="button" id="mprev" style=
 document.getElementById('mprev').onclick=()=>{mOff--;hi();};
 document.getElementById('mnext').onclick=()=>{mOff=Math.min(0,mOff+1);hi();};
 }else{
-ct.textContent=cur.toUpperCase()+' ('+d.unit+')';
+ct.textContent=({now:'NOW',year:'YEAR',month_sek:'MONTH SEK'})[cur]||cur.toUpperCase();ct.textContent+=' ('+d.unit+')';
 }
 window.__u=isKr?'SEK':'kWh';
 v('ptot',d.total_kwh!=null?('↓ '+d.total_kwh+' ↑ 0.0 kWh · SEK '+d.total_sek):'');

@@ -6,6 +6,7 @@ from config import (
     ALARM_STALE_COOLDOWN as COOLDOWN,
     ALARM_STALE_SEC as STALE_SEC,
 )
+from i18n import t
 from notify_signal import send_signal
 
 _last_alert = 0.0
@@ -33,12 +34,12 @@ def check_stale(db_path):
             if (now - _last_alert) >= COOLDOWN:
                 _last_alert = now
                 mins = int(age // 60)
-                msg = f"HomeWizard warning: no new measurement data for {mins} min (latest: {row[0]})"
+                msg = t("HomeWizard warning: no new measurement data for {mins} min (latest: {latest})", mins=mins, latest=row[0])
                 print(f"[STALE] {msg}", flush=True)
                 send_signal(msg)
         elif _was_stale:
             _was_stale = False
-            msg = "HomeWizard info: new measurement data received again"
+            msg = t("HomeWizard info: new measurement data received again")
             print(f"[STALE_OK] {msg}", flush=True)
             send_signal(msg)
     except Exception as e:
