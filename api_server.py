@@ -136,19 +136,11 @@ def _stats(c):
     y_day_sum = sum(v for k, v in day_hist.items() if k[:4] == y_key)
     y_mon_sum = sum(v for k, v in month_hist.items() if k[:4] == y_key)
 
-    month_kwh = round(
-        m_kwh(cur, RANGE, day_bounds(cur, m_key + "-01", "+1 month"))
-        + month_hist.get(m_key, 0.0)
-        + m_day_sum,
-        3,
-    )
-    year_kwh = round(
-        m_kwh(cur, RANGE, day_bounds(cur, y_key + "-01-01", "+1 year"))
-        + year_hist.get(y_key, 0.0)
-        + y_mon_sum
-        + y_day_sum,
-        3,
-    )
+    # The month and the year come from the totals of the days (daily_stats, and today from the samples), as in the month and year
+    # views, so a card and its view agree and no query reads a whole month or year of samples.
+    days = rollup.days_with_live(cur)
+    month_kwh = round(rollup.group([d for d in days if d["day_local"].startswith(m_key + "-")], 0).get("", {}).get("kwh", 0.0) + month_hist.get(m_key, 0.0) + m_day_sum, 3)
+    year_kwh = round(rollup.group([d for d in days if d["day_local"].startswith(y_key + "-")], 0).get("", {}).get("kwh", 0.0) + year_hist.get(y_key, 0.0) + y_mon_sum + y_day_sum, 3)
 
     now_w = int(latest["active_power_w"]) if latest and latest["active_power_w"] is not None else 0
     l1 = int(latest["active_power_l1_w"]) if latest and latest["active_power_l1_w"] is not None else 0
