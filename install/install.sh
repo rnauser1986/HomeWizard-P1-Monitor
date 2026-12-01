@@ -27,9 +27,12 @@ mkdir -p "$APP_DIR" /var/backups/homewizard
 # Copy the application files. Do not copy the tests, the install folder or the .git folder.
 for file in config.py collector.py api_server.py pq_data.py pq_page.py pq_route.py \
             tariff_mod.py notify_signal.py alarm_imbalance.py alarm_phase_amp.py \
-            alarm_spike.py alarm_stale.py alarm_voltage.py rollup.py ui.html .env.example; do
+            alarm_spike.py alarm_stale.py alarm_voltage.py rollup.py i18n.py ui.html .env.example; do
     cp "$REPO_DIR/$file" "$APP_DIR/$file"
 done
+# The language packs that come with the program. A pack you made yourself in lang/ is left alone.
+mkdir -p "$APP_DIR/lang"
+cp "$REPO_DIR/lang/en.json" "$REPO_DIR/lang/sv.json" "$APP_DIR/lang/"
 
 if [ ! -f "$APP_DIR/.env" ]; then
     cp "$APP_DIR/.env.example" "$APP_DIR/.env"

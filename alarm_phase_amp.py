@@ -5,6 +5,7 @@ from config import (
     ALARM_PHASE_LIMIT_A as LIMIT_A,
     ALARM_PHASE_NEED as NEED,
 )
+from i18n import t
 from notify_signal import send_signal
 
 _state = {
@@ -28,9 +29,10 @@ def check_phase_amp(l1, l2, l3):
                 st["last"] = now
                 peak = st["peak"]
                 st["peak"] = 0.0
-                msg = (
-                    f"HomeWizard warning: phase L{phase} stayed at >= {LIMIT_A:.0f} A "
-                    f"(now {fval:.1f} A, peak {peak:.1f} A; L1={l1} A, L2={l2} A, L3={l3} A)"
+                msg = t(
+                    "HomeWizard warning: phase L{phase} stayed at >= {limit:.0f} A "
+                    "(now {now:.1f} A, peak {peak:.1f} A; L1={l1} A, L2={l2} A, L3={l3} A)",
+                    phase=phase, limit=LIMIT_A, now=fval, peak=peak, l1=l1, l2=l2, l3=l3,
                 )
                 print(f"[PHASE_AMP] {msg}", flush=True)
                 send_signal(msg)

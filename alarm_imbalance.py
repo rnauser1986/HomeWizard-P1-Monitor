@@ -5,6 +5,7 @@ from config import (
     ALARM_IMBALANCE_DIFF_A as DIFF_A,
     ALARM_IMBALANCE_NEED as NEED,
 )
+from i18n import t
 from notify_signal import send_signal
 
 _n = 0
@@ -30,9 +31,10 @@ def check_imbalance(l1, l2, l3):
             _last = now
             peak = _peak_diff
             _peak_diff = 0.0
-            msg = (
-                f"HomeWizard warning: phase imbalance >= {DIFF_A:.1f} A "
-                f"(diff now {diff:.1f} A, peak {peak:.1f} A; L1={l1} A, L2={l2} A, L3={l3} A)"
+            msg = t(
+                "HomeWizard warning: phase imbalance >= {limit:.1f} A "
+                "(diff now {diff:.1f} A, peak {peak:.1f} A; L1={l1} A, L2={l2} A, L3={l3} A)",
+                limit=DIFF_A, diff=diff, peak=peak, l1=l1, l2=l2, l3=l3,
             )
             print(f"[IMBALANCE] {msg}", flush=True)
             send_signal(msg)

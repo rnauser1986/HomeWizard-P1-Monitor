@@ -209,6 +209,7 @@ price service.
 | `api_server.py`, `ui.html` | The web and API server and the statistics page. |
 | `pq_data.py`, `pq_page.py`, `pq_route.py` | Power quality. `pq_route.py` is optional and needs Flask. |
 | `tariff_mod.py` | Price per kWh, fixed or spot price (`SE1` to `SE4`). |
+| `i18n.py`, `lang/` | Languages: English and Swedish (`HW_LANG=sv`). [How to add one](docs/LANGUAGES.md). |
 | `rollup.py` | Daily totals (`daily_stats`) for the month and year views. |
 | `Dockerfile`, `docker-compose.yml` | The image and the two services for Docker. |
 | `.github/workflows/` | The tests (`build.yml`) and the release of the image and the install line (`release.yml`). |

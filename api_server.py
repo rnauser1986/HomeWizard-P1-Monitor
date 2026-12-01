@@ -19,6 +19,7 @@ from config import (
     UI_PATH as UI,
 )
 from pq_data import get_power_quality, get_power_quality_summary
+from i18n import PROBLEM, t, translate_page
 from pq_page import PQ_HTML
 from rollup import day_bounds
 
@@ -188,10 +189,17 @@ def merge_sorted(rm, hm, rate, label_fn=None):
     return out
 
 
+MONTHS = {"01": "Jan", "02": "Feb", "03": "Mar", "04": "Apr", "05": "May", "06": "Jun", "07": "Jul", "08": "Aug", "09": "Sep", "10": "Oct", "11": "Nov", "12": "Dec"}
+
+
+def month_name(number):
+    """The short name of a month, '01' to '12', in the chosen language."""
+    return t(MONTHS[number]) if number in MONTHS else number
+
+
 def month_label(ym):
-    ms = {"01": "Jan", "02": "Feb", "03": "Mar", "04": "Apr", "05": "May", "06": "Jun", "07": "Jul", "08": "Aug", "09": "Sep", "10": "Oct", "11": "Nov", "12": "Dec"}
     x = ym.split("-")
-    return f"{ms.get(x[1], x[1])} {x[0]}" if len(x) == 2 else ym
+    return f"{month_name(x[1])} {x[0]}" if len(x) == 2 else ym
 
 
 def build_phases(cur, p, qs, days=None):
@@ -214,7 +222,7 @@ def build_phases(cur, p, qs, days=None):
         off = int_arg(qs, "offset", 0, -520, 520)
         d0 = cur.execute("SELECT date('now','localtime','weekday 0',?||' days') d0", (-6 + off * 7,)).fetchone()["d0"]
         days = [cur.execute("SELECT date(?,'+'||?||' days') d", (d0, i)).fetchone()["d"] for i in range(7)]
-        lbls = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        lbls = [t(x) for x in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")]
         qrows = cur.execute(
             "SELECT date(ts_utc,'localtime') AS d,"
             "ROUND(AVG(active_voltage_l1_v),1) AS v1,ROUND(AVG(active_voltage_l2_v),1) AS v2,ROUND(AVG(active_voltage_l3_v),1) AS v3,"
@@ -299,18 +307,17 @@ def _history(c, p, qs):
         off = int_arg(qs, "offset", 0, -520, 520)
         d0 = cur.execute("SELECT date('now','localtime','weekday 0',?||' days') d0", (-6 + off * 7,)).fetchone()["d0"]
         days = [cur.execute("SELECT date(?,'+'||?||' days') d", (d0, i)).fetchone()["d"] for i in range(7)]
-        lbls = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-        ms = {"01": "Jan", "02": "Feb", "03": "Mar", "04": "Apr", "05": "May", "06": "Jun", "07": "Jul", "08": "Aug", "09": "Sep", "10": "Oct", "11": "Nov", "12": "Dec"}
+        lbls = [t(x) for x in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")]
         w_bounds = day_bounds(cur, d0, "+7 days")
         rows = cur.execute("SELECT date(ts_utc,'localtime') d,ROUND(MAX(total_power_import_kwh)-MIN(total_power_import_kwh),3) v FROM measurements WHERE " + RANGE + " AND (raw_json IS NULL OR raw_json NOT LIKE '%source%csv_import%') GROUP BY d", w_bounds).fetchall()
         rm = {r["d"]: float(r["v"] or 0.0) for r in rows}
         hm = h_map(cur, "day")
         wkwh = round(m_kwh(cur, RANGE, w_bounds) + sum(hm.get(d, 0.0) for d in days), 3)
         ph = build_phases(cur, p, qs)
-        pts = [{"label": lbls[i], "date_lbl": f"{lbls[i]} {int(d.split('-')[2])} {ms.get(d.split('-')[1], d.split('-')[1])}", "val": round(rm.get(d, 0.0) + hm.get(d, 0.0), 3), "sek": round((rm.get(d, 0.0) + hm.get(d, 0.0)) * rate, 2)} for i, d in enumerate(days)]
+        pts = [{"label": lbls[i], "date_lbl": f"{lbls[i]} {int(d.split('-')[2])} {month_name(d.split('-')[1])}", "val": round(rm.get(d, 0.0) + hm.get(d, 0.0), 3), "sek": round((rm.get(d, 0.0) + hm.get(d, 0.0)) * rate, 2)} for i, d in enumerate(days)]
         wk_no = date.fromisoformat(d0).isocalendar()[1]
         sb_w, sb_kwh = calc_standby_from_w(cur, RANGE, w_bounds)
-        return {"period": "week", "chart": "bar", "unit": "kWh", "offset": off, "week": wk_no, "week_label": f"week {wk_no}", "start_date": d0, "end_date": days[-1], "total_kwh": wkwh, "total_sek": round(wkwh * rate, 2), "standby_w": sb_w, "standby_kwh": sb_kwh, "points": pts, "phases": ph}
+        return {"period": "week", "chart": "bar", "unit": "kWh", "offset": off, "week": wk_no, "week_label": t("week {n}", n=wk_no), "start_date": d0, "end_date": days[-1], "total_kwh": wkwh, "total_sek": round(wkwh * rate, 2), "standby_w": sb_w, "standby_kwh": sb_kwh, "points": pts, "phases": ph}
     if p == "month":
         off = int_arg(qs, "offset", 0, -3650, 0)
         yr_sel = cur.execute("SELECT strftime('%Y',date('now','localtime','start of year',?||' years')) y", (off,)).fetchone()["y"]
@@ -385,11 +392,11 @@ class H(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
         if path == "/":
             with open(UI, "rb") as f:
-                self.send_bytes(200, "text/html; charset=utf-8", f.read())
+                self.send_bytes(200, "text/html; charset=utf-8", translate_page(f.read().decode("utf-8")).encode())
         elif path == "/stats":
             self.send_bytes(200, "application/json", json.dumps(stats()).encode())
         elif path == "/power-quality":
-            self.send_bytes(200, "text/html; charset=utf-8", PQ_HTML.encode())
+            self.send_bytes(200, "text/html; charset=utf-8", translate_page(PQ_HTML).encode())
         elif path == "/api/power-quality":
             hrs = int_arg(qs, "hours", 24, 1, PQ_MAX_HOURS)
             # part=summary: only the summary, for the statistics page. Any other value gives the whole answer.
@@ -466,6 +473,8 @@ def describe_start():
 def main():
     server = ThreadingHTTPServer((API_HOST, PORT), H)
     print(describe_start(), flush=True)
+    if PROBLEM:
+        print(f"[CONFIG] {PROBLEM}", flush=True)
     try:
         server.serve_forever()
     finally:

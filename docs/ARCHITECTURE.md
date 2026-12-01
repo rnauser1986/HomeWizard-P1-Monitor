@@ -18,6 +18,7 @@ detail behind each rule. Write changes to this file by the rules in `.agents/wri
 - [Configuration (.env)](#configuration-env)
 - [Operations](#operations)
 - [Run with Docker](#run-with-docker)
+- [Languages](#languages)
 - [Known gaps](#known-gaps)
 
 ## Architecture
@@ -526,6 +527,7 @@ the log only.
 | `HW_ALARM_VOLTAGE_HIGH_V` | 245.0 | High voltage limit (V) |
 | `HW_ALARM_VOLTAGE_NEED` | 3 | Samples in a row (30 s) |
 | `HW_ALARM_VOLTAGE_COOLDOWN` | 1800 | Seconds between two alerts for one phase and direction |
+| `HW_LANG` | `en` | Language of the pages and the alarm texts: `en`, `sv`, or the code of a pack in `lang/`. See [Languages](#languages) |
 | `HW_PQ_POWER_PEAK_W` | 9500.0 | Power limit (W) marked on the power quality page |
 | `HW_PQ_DV_WARN_V` | 8.0 | Voltage spread limit ΔV (V) |
 | `HW_PQ_CACHE_TTL_SEC` | 20.0 | Seconds the power quality answer stays in memory |
@@ -784,6 +786,15 @@ it uses its own project name (`hw-e2e`), port (18085) and volume, and removes th
    The volume name starts with the name of the folder of the repository. `docker volume ls` shows it. The `chown` runs as root,
    so add `--user root` to the command if the user `hw` cannot do it.
 4. Run `docker compose up -d`. Do not run the host services and the containers at the same time.
+
+## Languages
+
+`i18n.py` reads `HW_LANG` (`en` by default) and the pack `lang/<code>.json`, one object that maps an English text to its
+translation. `t(text, **fields)` translates a text of the program (the alarms, the names of the days and months, `week {n}`).
+`translate_page(html)` replaces the texts of the pack in a page, in one pass and the longest text first, when `api_server.py`
+sends it. `en` has no pack. A missing or broken pack, or a text that is not in the pack, gives English, and the collector and the
+web server say so in the log at the start. The program holds no Swedish in its code: the pages and the code are English, and
+`lang/sv.json` is the only file with Swedish text. To add a language, see [LANGUAGES.md](LANGUAGES.md).
 
 ## Known gaps
 

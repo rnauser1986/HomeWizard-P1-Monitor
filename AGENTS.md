@@ -49,7 +49,7 @@ Rules for a new change:
 
 ## Languages
 
-- **Everything is in English:** the pages, code, comments, log messages, alarm messages, tests, commit messages, pull requests, issues, `README.md` and this file. Translations of the pages may come later.
+- **Everything is in English:** the pages, code, comments, log messages, alarm messages, tests, commit messages, pull requests, issues, `README.md` and this file. The one exception is the language packs in `lang/` (`HW_LANG`, see `docs/LANGUAGES.md`): they hold the translations, so they are not scanned by the English rule.
 - Swedish names that are part of the domain stay as they are: the bidding zones `SE1` to `SE4`, the currency `SEK`, the price service `elprisetjustnu.se`.
 
 ---
@@ -76,6 +76,7 @@ tariff_mod.py               # Price per kWh: fixed, or spot price from elprisetj
 pq_data.py                  # Power quality numbers, buckets and anomaly list, with a short cache. Also the minute table (measurements_minute) the page reads
 pq_page.py                  # The power quality page (PQ_HTML)
 pq_route.py                 # Optional Flask blueprint. Not used by the program. Needs Flask.
+i18n.py                     # Languages: t() for texts, translate_page() for the pages, and the pack lang/<code>.json (en and sv come with the program)
 rollup.py                   # Daily totals: one row in daily_stats for each finished local day. The collector fills it, the month and year views read it
 api_server.py               # The web and API server: pages, /stats, /history, /power-quality, /health
 ui.html                     # The statistics page
@@ -85,7 +86,7 @@ pyproject.toml              # Settings for ruff, the linter. Not a Python packag
 Dockerfile                  # One image for both programs. Standard library only. Runs as a user that is not root
 docker-compose.yml          # The services collector and api, and the data volume. HW_METER_URL is required
 .dockerignore               # Keeps .env, databases, tests and docs out of the image
-tests/                      # The only test folder. unittest. One file per area (alarms, notify, collector, config, tariff, rollup, pq_data, pq_axis, ui_charts, api_server, install, backup_script, systemd_units, docker, repo_rules)
+tests/                      # The only test folder. unittest. One file per area (alarms, notify, collector, config, tariff, rollup, i18n, pq_data, pq_axis, ui_charts, api_server, install, backup_script, systemd_units, docker, repo_rules)
   e2e/                      # The check of the Docker package: run.sh, a fake meter and a compose override
 install/
   install.sh                # The install or update on a Debian host: files, units, timer, restart
