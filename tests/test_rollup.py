@@ -254,6 +254,22 @@ class GapTests(unittest.TestCase):
         rollup.add_gaps(days)
         self.assertEqual(days[1]["gap_kwh"], 0.0)
 
+    def test_the_use_over_midnight_of_a_month_or_year_boundary_goes_to_the_later_period(self):
+        rollup = fresh("rollup")
+        days = [
+            {"day_local": "2026-11-30", "kwh": 1.0, "kwh_first": 100.0, "kwh_last": 101.0},
+            {"day_local": "2026-12-01", "kwh": 2.0, "kwh_first": 103.0, "kwh_last": 105.0},
+            {"day_local": "2027-01-01", "kwh": 1.0, "kwh_first": 106.0, "kwh_last": 107.0},
+        ]
+        rollup.add_gaps(days)
+        for d in days:
+            d.update({"v1_avg": None, "v2_avg": None, "v3_avg": None, "a1_max": None, "a2_max": None, "a3_max": None, "n_pos": 0, "sb_p15_w": None})
+        month = rollup.group(days, 7)
+        year = rollup.group(days, 4)
+        self.assertEqual((month["2026-11"]["kwh"], month["2026-12"]["kwh"], month["2027-01"]["kwh"]), (1.0, 4.0, 2.0))
+        # The year total is the highest minus the lowest counter, for each year with its own first gap.
+        self.assertEqual((year["2026"]["kwh"], year["2027"]["kwh"]), (5.0, 2.0))
+
 
 class GroupTests(unittest.TestCase):
     def setUp(self):
@@ -331,6 +347,45 @@ class ViewTests(unittest.TestCase):
         # The days are apart, so the use between them is in the total too.
         points = self.api.history("year", {})["points"]
         self.assertEqual(round(sum(p["val"] for p in points), 3), 81.5)
+
+    def test_the_month_and_year_cards_agree_with_their_views(self):
+        self.fill()
+        stats = self.api.stats()
+        month = self.api.history("month", {})["points"]
+        year = self.api.history("year", {})["points"]
+        today = self.now.astimezone().date()
+        self.assertEqual(stats["month_kwh"], month[today.month - 1]["val"])
+        self.assertEqual(stats["year_kwh"], year[-1]["val"])
+
+    def test_no_card_reads_a_month_or_a_year_of_samples(self):
+        self.fill()
+        spans = []
+        real = self.api.m_kwh
+
+        def recording(cur, where_sql, params=()):
+            spans.append(params)
+            return real(cur, where_sql, params)
+
+        with mock.patch.object(self.api, "m_kwh", recording):
+            self.api.stats()
+        conn = sqlite3.connect(self.path)
+        self.addCleanup(conn.close)
+        for lo, hi in spans:
+            days = conn.execute("SELECT julianday(?) - julianday(?)", (hi, lo)).fetchone()[0]
+            self.assertLessEqual(days, 7.5, (lo, hi))     # a day or a week at most
+
+    def test_a_day_of_imported_rows_is_not_counted_again_from_the_samples(self):
+        self.fill()
+        conn = sqlite3.connect(self.path)
+        self.addCleanup(conn.close)
+        conn.execute("INSERT INTO daily_stats (day_local, kwh, n_pos, sb_p15_w, updated_at) VALUES ('2001-01-01', 0.0, 96, 100, 'x')")
+        conn.commit()
+        with mock.patch.object(self.rollup_module(), "day_stats", wraps=self.rollup_module().day_stats) as counted:
+            self.rollup_module().days_with_live(conn.cursor())
+        self.assertNotIn("2001-01-01", [c.args[1] for c in counted.call_args_list])
+
+    def rollup_module(self):
+        return __import__("rollup")
 
     def test_a_missing_table_gives_the_same_answer(self):
         before = self.views()

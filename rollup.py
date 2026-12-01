@@ -70,8 +70,9 @@ def days_with_live(cur):
     table is new), the views still give the right answer, only slower."""
     days = read_days(cur)
     for i, d in enumerate(days):
-        if d["kwh_first"] is None or d["kwh_last"] is None:
+        if (d["kwh_first"] is None or d["kwh_last"] is None) and (d["kwh"] or 0) > 0:
             # A row from an earlier version that is not upgraded yet has no counters. Count that day from the samples.
+            # A row with no energy (a day of imported rows) stays as it is: there is nothing to count again.
             stats = day_stats(cur, d["day_local"])
             if stats:
                 stats["day_local"] = d["day_local"]

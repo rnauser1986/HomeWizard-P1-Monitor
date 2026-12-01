@@ -98,12 +98,15 @@ fast local storage. WAL does not work well on a network mount.
 | `history` month / year | 4.9 s / 3.6 s | 3.7 s / 2.4 s |
 
 - **The month and year views read `daily_stats`** (one row for each finished day) and count only the days that are not in it from
-  the samples, normally only today. The timings above were measured before `daily_stats` and are not measured again.
-  The `/stats` cards still read the samples. See Known gaps.
+  the samples, normally only today. The month and year numbers of `/stats` use the same days, so a card and its view agree. The
+  timings above were measured before `daily_stats`. Measured again on a made-up database with 1.4 million rows (11 months at 20 s),
+  warm cache, one core of a cloud server: `stats()` 0.23 s before the daily totals reached it and 0.006 s after, `history` month and
+  year 0.004 s, week 0.01 s. See Known gaps.
 - **The database grows.** Each row holds the full `raw_json` (about 750 bytes in the test), so four months were 1.1 GB, about 3 GB
   for a year. The program deletes nothing. See Known gaps.
-- **Energy for a period** is `MAX(total_power_import_kwh) - MIN(total_power_import_kwh)` over the live rows of the period, plus
-  the matching `historical_kwh` values. The program does not count exported energy.
+- **Energy for a period** is `MAX(total_power_import_kwh) - MIN(total_power_import_kwh)` over the live rows of the period for the
+  day and week cards. The month and year cards (and the month and year views) add up the daily totals, including the energy
+  between the last counter of one day and the first of the next, plus the matching `historical_kwh` values. The program does not count exported energy.
 - **Standby load** is the 15th percentile of the positive power values. The standby kWh is that power times the hours. For day
   and now, one point is one minute. For week, month and year the power is the average of the standby powers of the days, weighted by
   their samples with a positive power, and the hours are the number of those samples times `HW_POLL_INTERVAL_SEC` divided by 3600.
@@ -815,10 +818,9 @@ request. Where a test can show the gap, it is an `expectedFailure` test until th
 8. **Some SQL text is put together from fixed pieces.** `m_kwh` in `api_server.py` takes the `WHERE` text
    as an argument, and `pq_data.py` puts the fixed text `DV_EXPR` and the bucket expression into its queries. The callers pass fixed
    text from the code, and every value goes in as a `?` parameter. A caller must never pass text from a request.
-9. **The `/stats` cards still read the samples.** The month and year views use `daily_stats`, but the month and year numbers in `/stats`
-   (`month_kwh`, `year_kwh`) still take the highest and lowest counter over the whole period, so they slow down as the table grows. They
-   could read the first and last counter of the period through the index on `ts_utc`. A day that the collector did not write (it was
-   stopped over midnight) is counted from the samples until the collector has written it, so the views stay right but slower.
+9. **The month and year numbers come from the daily totals.** The month and year views and the month and year numbers in `/stats`
+   (`month_kwh`, `year_kwh`) read `daily_stats`. A day that the collector did not write (it was stopped over midnight) is counted
+   from the samples until the collector has written it, so the numbers stay right but are slower.
    The kWh of a month is the sum of its days plus the use between the last counter of one day and the first of the next (also over a
    stop of the collector), so it equals the highest minus the lowest counter of the month, except for the first day of the data.
    Voltage and current for the month and year views leave out imported rows (`csv_import`) and are the average of the daily average
