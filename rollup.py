@@ -100,10 +100,26 @@ def add_gaps(days):
             last = d["kwh_last"]
 
 
+def fill_counters(c):
+    """Write kwh_first and kwh_last for the days in daily_stats that have none (rows from an earlier version).
+    Return the number of days changed."""
+    cur = c.cursor()
+    days = [row[0] for row in cur.execute("SELECT day_local FROM daily_stats WHERE kwh_first IS NULL OR kwh_last IS NULL")]
+    changed = 0
+    for day in days:
+        stats = day_stats(cur, day)
+        if stats and stats["kwh_first"] is not None:
+            cur.execute("UPDATE daily_stats SET kwh_first = ?, kwh_last = ? WHERE day_local = ?", (stats["kwh_first"], stats["kwh_last"], day))
+            changed += 1
+            c.commit()
+    return changed
+
+
 def fill_missing(c):
     """Write a row for each finished day after the last row, up to yesterday. Return the number of days written.
 
     The first run on an old database writes every day of the history. The next runs write one day."""
+    fill_counters(c)
     cur = c.cursor()
     last = cur.execute("SELECT MAX(day_local) FROM daily_stats").fetchone()[0]
     if last:

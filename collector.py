@@ -106,6 +106,11 @@ def _create_schema(c):
         updated_at TEXT
     )
     """)
+    # A table from an earlier version may lack columns. CREATE TABLE IF NOT EXISTS leaves it alone, so add them.
+    have = {row[1] for row in c.execute("PRAGMA table_info(daily_stats)")}
+    for column in rollup.COLUMNS:
+        if column not in have:
+            c.execute(f"ALTER TABLE daily_stats ADD COLUMN {column} " + ("INTEGER" if column == "n_pos" else "REAL"))
     c.commit()
 
 

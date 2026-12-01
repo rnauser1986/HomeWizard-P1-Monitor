@@ -144,6 +144,47 @@ class OutageAndSummerTimeTests(unittest.TestCase):
         self.assertGreater(max(d["gap_kwh"] for d in days), 0.02)    # the stop is in a gap
 
 
+class OlderTableTests(unittest.TestCase):
+    """A daily_stats table that an earlier version made has no kwh_first and kwh_last."""
+
+    OLD = ("CREATE TABLE daily_stats (day_local TEXT PRIMARY KEY, kwh REAL, v1_avg REAL, v2_avg REAL, v3_avg REAL, "
+           "a1_max REAL, a2_max REAL, a3_max REAL, updated_at TEXT, n_pos INTEGER, sb_p15_w REAL)")
+
+    def setUp(self):
+        self.rollup = fresh("rollup")
+        self.collector = fresh("collector")
+        self.now = utc_now()
+        self.path = make_db(day_rows(self.now, 3, 1000.0) + day_rows(self.now, 2, 1002.0))
+        conn = sqlite3.connect(self.path)
+        conn.execute("DROP TABLE daily_stats")
+        conn.execute(self.OLD)
+        day = conn.execute("SELECT date(?, 'localtime')", ((self.now - timedelta(days=3)).replace(hour=10).isoformat(),)).fetchone()[0]
+        conn.execute("INSERT INTO daily_stats (day_local, kwh, n_pos, sb_p15_w) VALUES (?, 1.5, 4, 100)", (day,))
+        conn.commit()
+        conn.close()
+        self.day = day
+
+    def test_the_missing_columns_are_added_and_the_old_rows_are_filled(self):
+        conn = self.collector.init_db(self.path)
+        self.addCleanup(conn.close)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(daily_stats)")}
+        self.assertTrue({"kwh_first", "kwh_last"} <= cols)
+        row = conn.execute("SELECT kwh, kwh_first, kwh_last FROM daily_stats WHERE day_local = ?", (self.day,)).fetchone()
+        self.assertEqual(row, (1.5, 1000.0, 1001.5))
+
+    def test_the_days_after_the_old_rows_are_written_with_the_new_columns(self):
+        conn = self.collector.init_db(self.path)
+        self.addCleanup(conn.close)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM daily_stats").fetchone()[0], 2)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM daily_stats WHERE kwh_first IS NULL").fetchone()[0], 0)
+
+    def test_a_second_start_changes_nothing(self):
+        self.collector.init_db(self.path).close()
+        conn = self.collector.init_db(self.path)
+        self.addCleanup(conn.close)
+        self.assertEqual(self.rollup.fill_counters(conn), 0)
+
+
 class GapTests(unittest.TestCase):
     def test_a_day_without_a_counter_does_not_lose_the_use_around_it(self):
         rollup = fresh("rollup")
