@@ -61,8 +61,8 @@ async function loadPq(h) {
     `<div class="card"><div style="font-size:12px;color:#94a3b8">CURRENT PEAKS ≥20 A (${d.hours ?? curH}h)</div><div style="font-size:20px;font-weight:700;margin-top:4px;color:${(a.high_a_cnt||0)>0?"#f59e0b":"#34d399"}">${a.high_a_cnt??0}</div><div class="sub">L1: ${a.high_a_l1_cnt??0} · L2: ${a.high_a_l2_cnt??0} · L3: ${a.high_a_l3_cnt??0}</div></div>`;
   const ser = d.series || [];
   const imbOf = r => {
-    const vals = [r.a1_max, r.a2_max, r.a3_max].map(Number).filter(Number.isFinite);
-    return vals.length ? (Math.max(...vals) - Math.min(...vals)) : 0;
+    const vals = [r.a1_max, r.a2_max, r.a3_max].filter(x => x !== null && x !== undefined).map(Number).filter(Number.isFinite);
+    return vals.length ? (Math.max(...vals) - Math.min(...vals)) : null;
   };
   document.getElementById("pts-lbl").textContent = ser.length + " samples";
   const svgV = document.getElementById("svg-v"), svgA = document.getElementById("svg-a"), svgW = document.getElementById("svg-w"), svgDv = document.getElementById("svg-dv");
@@ -74,7 +74,18 @@ async function loadPq(h) {
   }
   const W = 1200, pL = 48, pR = 48, pT = 16, pB = 24, pw = W - pL - pR;
   const xOf = i => pL + (ser.length === 1 ? pw / 2 : (i / (ser.length - 1)) * pw);
-  const pl = (fn, yfn, c, w) => `<polyline fill='none' stroke='${c}' stroke-width='${w}' points='${ser.map((r,i)=>xOf(i).toFixed(1)+","+yfn(fn(r)).toFixed(1)).join(" ")}'/>`;
+  const pl = (fn, yfn, c, w) => {
+    const segs = []; let cur = [];
+    ser.forEach((r, i) => {
+      const raw = fn(r), v = (raw === null || raw === undefined) ? NaN : Number(raw);
+      if (Number.isFinite(v)) cur.push(xOf(i).toFixed(1) + "," + yfn(v).toFixed(1));
+      else if (cur.length) { segs.push(cur); cur = []; }
+    });
+    if (cur.length) segs.push(cur);
+    return segs.map(g => g.length === 1
+      ? `<circle cx='${g[0].split(",")[0]}' cy='${g[0].split(",")[1]}' r='1.5' fill='${c}'/>`
+      : `<polyline fill='none' stroke='${c}' stroke-width='${w}' points='${g.join(" ")}'/>`).join("");
+  };
   const ph = 250 - pT - pB;
   const vph = 175 - pT - pB, aph = 155 - pT - pB;
   const yV = v => pT + vph - ((Math.min(245, Math.max(200, Number(v || 230))) - 200) / 45) * vph;
@@ -177,11 +188,11 @@ async function loadPq(h) {
         body = `<div style='color:#f59e0b'>Max power: ${r.w_max ?? "-"} W</div>`;
       } else if (kind === "imb") {
         const val = imbOf(r);
-        const yi = cy1(val);
+        const yi = val == null ? NaN : cy1(val);
         dots[0].setAttribute("cx", gx);
         dots[0].setAttribute("cy", Number.isFinite(yi) ? yi.toFixed(1) : String(pT));
         dots[0].setAttribute("visibility", "visible");
-        body = `<div style='color:#fb7185'>Phase imbalance: ${val.toFixed(1)} A</div><div style='color:#94a3b8'>A1: ${r.a1_max ?? r.a1 ?? "-"} A · A2: ${r.a2_max ?? r.a2 ?? "-"} A · A3: ${r.a3_max ?? r.a3 ?? "-"} A</div>`;
+        body = `<div style='color:#fb7185'>Phase imbalance: ${val == null ? "-" : val.toFixed(1) + " A"}</div><div style='color:#94a3b8'>A1: ${r.a1_max ?? r.a1 ?? "-"} A · A2: ${r.a2_max ?? r.a2 ?? "-"} A · A3: ${r.a3_max ?? r.a3 ?? "-"} A</div>`;
       } else {
         const yd = cy1(r.dv_max);
         dots[0].setAttribute("cx", gx);
