@@ -449,8 +449,9 @@ The buttons at the top right choose the window: 6 h, 24 h, 72 h, 1 week, 1 month
   (the largest current minus the smallest current), the total active power as a maximum for each minute with the 9500 W
   limit, and the voltage spread ΔV with the 8 V limit. The dashed red lines are the limits that the alarms use.
   Each chart has a time axis in local time that fits the window: a label for each hour for 6 and 24 hours, a label every
-  6 hours with the date at midnight for 72 hours, day labels for a week, and a few date labels for a month. A gap in
-  the data is a gap in the line, and the axis follows the order of the points, so a long outage is drawn narrower than it was.
+  6 hours with the date at midnight for 72 hours, a label for each day with a mark at noon for a week, and a label for each
+  day for a month. A window with too few points for that gets a label at each end. The axis follows the order of the
+  points, not the clock. A time with no rows is not drawn, so a long outage is joined by a straight line and drawn narrower than it was.
 - **Table "Anomalies & peaks".** The newest measurements that crossed a limit: time, voltage and current of each phase, ΔV and
   power. A voltage outside 215–245 V is red, and a high current is orange.
 

@@ -76,7 +76,7 @@ async function loadPq(h) {
   const xOf = i => pL + (ser.length === 1 ? pw / 2 : (i / (ser.length - 1)) * pw);
   const fmtAxisTs = (ts, hrs) => {
     const d = new Date(ts);
-    if (isNaN(d)) return String(ts || "");
+    if (isNaN(d)) return "";
     if (hrs > 168) {
       return d.toLocaleDateString("sv-SE", { timeZone: "Europe/Stockholm", day: "2-digit", month: "2-digit" });
     }
@@ -96,10 +96,24 @@ async function loadPq(h) {
     const map = Object.fromEntries(parts.filter(x => x.type !== "literal").map(x => [x.type, x.value]));
     return { key: `${map.year}-${map.month}-${map.day} ${map.hour}`, min: Number(map.minute), hhmm: `${map.hour}:${map.minute}` };
   };
+  // A label at each end of the chart. It is used when the window has too few buckets for the usual ticks.
+  const edgeLabels = (h) => {
+    const parts = [];
+    const count = Math.min(2, ser.length);
+    for (let k = 0; k < count; k++) {
+      const idx = k === 0 ? 0 : ser.length - 1;
+      const x = xOf(idx);
+      const anchor = count === 1 ? "middle" : (k === 0 ? "start" : "end");
+      parts.push(`<line x1='${x.toFixed(1)}' y1='${pT + h}' x2='${x.toFixed(1)}' y2='${pT + h + 4}' stroke='#475569' stroke-width='1'/>`);
+      parts.push(`<text x='${x.toFixed(1)}' y='${pT + h + 15}' text-anchor='${anchor}' fill='#94a3b8' font-size='10'>${fmtAxisTs(ser[idx].bucket_utc, curH)}</text>`);
+    }
+    return parts.join("");
+  };
+  const hasLabel = parts => parts.some(x => x.startsWith("<text"));
   const xAxisSvg = (h) => {
     if (!ser.length) return "";
     const yTickTop = pT + h;
-    const yText = Math.min((pT + h + pB - 3), pT + h + 15);
+    const yText = pT + h + 15;
     const parts = [];
     if (curH <= 24) {
       const seen = new Set();
@@ -156,7 +170,7 @@ async function loadPq(h) {
           }
         }
       }
-      return parts.join("");
+      return hasLabel(parts) ? parts.join("") : edgeLabels(h);
     }
     if (curH > 96 && curH <= 168) {
       const seenDay = new Set();
@@ -186,42 +200,33 @@ async function loadPq(h) {
           }
         }
       }
-      return parts.join("");
+      return hasLabel(parts) ? parts.join("") : edgeLabels(h);
     }
     if (curH > 168) {
-  const seenDay = new Set();
-  const dtf = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Europe/Stockholm",
-    year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", hour12: false
-  });
-  for (let i = 0; i < ser.length; i++) {
-    const d = new Date(ser[i].bucket_utc);
-    if (isNaN(d)) continue;
-    const map = Object.fromEntries(dtf.formatToParts(d).filter(x => x.type !== "literal").map(x => [x.type, x.value]));
-    const hr = Number(map.hour);
-    const dayKey = `${map.year}-${map.month}-${map.day}`;
-    const x = xOf(i);
-    if (hr === 0 && !seenDay.has(dayKey)) {
-      seenDay.add(dayKey);
-      const isMonthStart = map.day === "01";
-      const anchor = x < pL + 20 ? "start" : (x > W - pR - 20 ? "end" : "middle");
-      parts.push(`<line x1='${x.toFixed(1)}' y1='${yTickTop}' x2='${x.toFixed(1)}' y2='${(yTickTop + (isMonthStart ? 6 : 4)).toFixed(1)}' stroke='${isMonthStart ? "#cbd5e1" : "#64748b"}' stroke-width='${isMonthStart ? "1.3" : "1"}'/>`);
-      parts.push(`<text x='${x.toFixed(1)}' y='${yText}' text-anchor='${anchor}' fill='${isMonthStart ? "#e2e8f0" : "#94a3b8"}' font-size='9' font-weight='${isMonthStart ? "700" : "400"}'>${map.day}/${map.month}</text>`);
+      const seenDay = new Set();
+      const dtf = new Intl.DateTimeFormat("sv-SE", {
+        timeZone: "Europe/Stockholm",
+        year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", hour12: false
+      });
+      for (let i = 0; i < ser.length; i++) {
+        const d = new Date(ser[i].bucket_utc);
+        if (isNaN(d)) continue;
+        const map = Object.fromEntries(dtf.formatToParts(d).filter(x => x.type !== "literal").map(x => [x.type, x.value]));
+        const hr = Number(map.hour);
+        const dayKey = `${map.year}-${map.month}-${map.day}`;
+        const x = xOf(i);
+        if (hr === 0 && !seenDay.has(dayKey)) {
+          seenDay.add(dayKey);
+          const isMonthStart = map.day === "01";
+          const anchor = x < pL + 20 ? "start" : (x > W - pR - 20 ? "end" : "middle");
+          parts.push(`<line x1='${x.toFixed(1)}' y1='${yTickTop}' x2='${x.toFixed(1)}' y2='${(yTickTop + (isMonthStart ? 6 : 4)).toFixed(1)}' stroke='${isMonthStart ? "#cbd5e1" : "#64748b"}' stroke-width='${isMonthStart ? "1.3" : "1"}'/>`);
+          parts.push(`<text x='${x.toFixed(1)}' y='${yText}' text-anchor='${anchor}' fill='${isMonthStart ? "#e2e8f0" : "#94a3b8"}' font-size='9' font-weight='${isMonthStart ? "700" : "400"}'>${map.day}/${map.month}</text>`);
+        }
+      }
+      return hasLabel(parts) ? parts.join("") : edgeLabels(h);
     }
-  }
-  return parts.join("");
-}
-    const count = Math.min(6, ser.length);
-    for (let k = 0; k < count; k++) {
-      const idx = count === 1 ? 0 : Math.round((k / (count - 1)) * (ser.length - 1));
-      const x = xOf(idx);
-      const anchor = k === 0 ? "start" : (k === count - 1 ? "end" : "middle");
-      const label = fmtAxisTs(ser[idx].bucket_utc, curH);
-      parts.push(`<line x1='${x.toFixed(1)}' y1='${yTickTop}' x2='${x.toFixed(1)}' y2='${(yTickTop + 4).toFixed(1)}' stroke='#475569' stroke-width='1'/>`);
-      parts.push(`<text x='${x.toFixed(1)}' y='${yText}' text-anchor='${anchor}' fill='#94a3b8' font-size='10'>${label}</text>`);
-    }
-    return parts.join("");
+    return edgeLabels(h);
   };
   const pl = (fn, yfn, c, w) => {
     const segs = []; let cur = [];
