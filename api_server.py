@@ -15,7 +15,6 @@ from config import (
     DEFAULT_FIXED_SEK,
     HEALTH_MAX_AGE_SEC,
     PQ_MAX_HOURS,
-    POLL_INTERVAL_SEC,
     UI_PATH as UI,
 )
 from pq_data import get_power_quality, get_power_quality_summary
@@ -264,22 +263,6 @@ def calc_standby(pts_list, rate):
     return sb_w, sb_kwh, sb_sek
 
 
-def calc_standby_from_w(cur, where_sql, params):
-    """The standby power is the 15th percentile of the positive power values. SQLite finds it, so no list of
-    values is built in Python. where_sql is fixed text from the code. Every value goes in params."""
-    base = " FROM measurements WHERE active_power_w > 0 AND (" + where_sql + ")"
-    n = cur.execute("SELECT COUNT(*)" + base, params).fetchone()[0]
-    if not n:
-        return 0, 0.0
-    idx = min(n - 1, int(n * 0.15))
-    row = cur.execute("SELECT active_power_w" + base + " ORDER BY active_power_w ASC LIMIT 1 OFFSET ?", tuple(params) + (idx,)).fetchone()
-    sb_w = int(round(float(row[0])))
-    # One row for each poll, so the hours come from the poll interval.
-    hours = n * POLL_INTERVAL_SEC / 3600.0
-    sb_kwh = round((sb_w / 1000.0) * hours, 2)
-    return sb_w, sb_kwh
-
-
 def _history(c, p, qs):
     cur = c.cursor()
     rate = current_rate_sek(cur)
@@ -316,7 +299,8 @@ def _history(c, p, qs):
         ph = build_phases(cur, p, qs)
         pts = [{"label": lbls[i], "date_lbl": f"{lbls[i]} {int(d.split('-')[2])} {month_name(d.split('-')[1])}", "val": round(rm.get(d, 0.0) + hm.get(d, 0.0), 3), "sek": round((rm.get(d, 0.0) + hm.get(d, 0.0)) * rate, 2)} for i, d in enumerate(days)]
         wk_no = date.fromisoformat(d0).isocalendar()[1]
-        sb_w, sb_kwh = calc_standby_from_w(cur, RANGE, w_bounds)
+        sb = rollup.group([x for x in rollup.days_with_live(cur) if d0 <= x["day_local"] <= days[-1]], 0).get("", {})
+        sb_w, sb_kwh = sb.get("standby_w", 0), sb.get("standby_kwh", 0.0)
         return {"period": "week", "chart": "bar", "unit": "kWh", "offset": off, "week": wk_no, "week_label": t("week {n}", n=wk_no), "start_date": d0, "end_date": days[-1], "total_kwh": wkwh, "total_sek": round(wkwh * rate, 2), "standby_w": sb_w, "standby_kwh": sb_kwh, "points": pts, "phases": ph}
     if p == "month":
         off = int_arg(qs, "offset", 0, -3650, 0)

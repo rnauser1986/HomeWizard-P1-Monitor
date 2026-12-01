@@ -203,6 +203,44 @@ class OlderTableTests(unittest.TestCase):
         self.assertEqual(self.rollup.fill_counters(conn), 0)
 
 
+class NotNullTests(unittest.TestCase):
+    def test_a_day_without_positive_power_is_written_to_an_older_table_that_says_not_null(self):
+        rollup, collector = fresh("rollup"), fresh("collector")
+        now = utc_now()
+        rows = [{**r, "w": 0.0} for r in day_rows(now, 3, 1000.0)]
+        path = make_db(rows)
+        conn = sqlite3.connect(path)
+        self.addCleanup(conn.close)
+        conn.execute("DROP TABLE daily_stats")
+        conn.execute("CREATE TABLE daily_stats (day_local TEXT PRIMARY KEY, kwh REAL NOT NULL DEFAULT 0, kwh_first REAL, kwh_last REAL, v1_avg REAL, v2_avg REAL, v3_avg REAL, "
+                     "a1_max REAL, a2_max REAL, a3_max REAL, updated_at TEXT NOT NULL DEFAULT '', n_pos INTEGER NOT NULL DEFAULT 0, "
+                     "sb_p15_w INTEGER NOT NULL DEFAULT 0)")
+        conn.commit()
+        self.assertEqual(rollup.fill_missing(conn), 1)
+        self.assertEqual(conn.execute("SELECT n_pos, sb_p15_w FROM daily_stats").fetchone(), (0, 0))
+        collector.init_db(path).close()
+
+
+class WeekStandbyTests(unittest.TestCase):
+    def test_the_week_gives_the_same_standby_as_the_days_of_the_week(self):
+        api = fresh("api_server")
+        now = utc_now()
+        rows = day_rows(now, 1, 1000.0) + [{**r, "w": r["w"] * 3} for r in day_rows(now, 0, 1002.0)]   # different powers on the two days
+        path = make_db(rows)
+        with mock.patch.object(api, "DB", path):
+            week = api.history("week", {})
+            conn = sqlite3.connect(path)
+            try:
+                days = fresh("rollup").days_with_live(conn.cursor())
+            finally:
+                conn.close()
+        # Only the days of the week count. On a Monday, yesterday belongs to the week before.
+        days = [d for d in days if week["start_date"] <= d["day_local"] <= week["end_date"]]
+        sb = fresh("rollup").group(days, 0).get("", {})
+        self.assertEqual((week["standby_w"], week["standby_kwh"]), (sb.get("standby_w", 0), sb.get("standby_kwh", 0.0)))
+        self.assertGreater(len(days), 0)
+
+
 class GapTests(unittest.TestCase):
     def test_a_day_without_a_counter_does_not_lose_the_use_around_it(self):
         rollup = fresh("rollup")
