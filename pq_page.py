@@ -74,6 +74,155 @@ async function loadPq(h) {
   }
   const W = 1200, pL = 48, pR = 48, pT = 16, pB = 24, pw = W - pL - pR;
   const xOf = i => pL + (ser.length === 1 ? pw / 2 : (i / (ser.length - 1)) * pw);
+  const fmtAxisTs = (ts, hrs) => {
+    const d = new Date(ts);
+    if (isNaN(d)) return String(ts || "");
+    if (hrs > 168) {
+      return d.toLocaleDateString("sv-SE", { timeZone: "Europe/Stockholm", day: "2-digit", month: "2-digit" });
+    }
+    if (hrs > 48) {
+      return d.toLocaleString("sv-SE", { timeZone: "Europe/Stockholm", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    }
+    return d.toLocaleTimeString("sv-SE", { timeZone: "Europe/Stockholm", hour: "2-digit", minute: "2-digit" });
+  };
+  const hourKeySe = (ts) => {
+    const d = new Date(ts);
+    if (isNaN(d)) return null;
+    const parts = new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "Europe/Stockholm",
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hour12: false
+    }).formatToParts(d);
+    const map = Object.fromEntries(parts.filter(x => x.type !== "literal").map(x => [x.type, x.value]));
+    return { key: `${map.year}-${map.month}-${map.day} ${map.hour}`, min: Number(map.minute), hhmm: `${map.hour}:${map.minute}` };
+  };
+  const xAxisSvg = (h) => {
+    if (!ser.length) return "";
+    const yTickTop = pT + h;
+    const yText = Math.min((pT + h + pB - 3), pT + h + 15);
+    const parts = [];
+    if (curH <= 24) {
+      const seen = new Set();
+      const ticks = [];
+      for (let i = 0; i < ser.length; i++) {
+        const info = hourKeySe(ser[i].bucket_utc);
+        if (!info || seen.has(info.key)) continue;
+        if (info.min === 0 || (i === 0 && info.min <= 10)) {
+          seen.add(info.key);
+          ticks.push({ idx: i, label: `${info.key.slice(11)}:00` });
+        }
+      }
+      if (!ticks.length) {
+        ticks.push({ idx: 0, label: fmtAxisTs(ser[0].bucket_utc, curH) });
+        if (ser.length > 1) ticks.push({ idx: ser.length - 1, label: fmtAxisTs(ser[ser.length - 1].bucket_utc, curH) });
+      }
+      ticks.forEach((t, idxPos) => {
+        const x = xOf(t.idx);
+        const anchor = (idxPos === 0 && x < pL + 30) ? "start" : ((idxPos === ticks.length - 1 && x > W - pR - 30) ? "end" : "middle");
+        parts.push(`<line x1='${x.toFixed(1)}' y1='${yTickTop}' x2='${x.toFixed(1)}' y2='${(yTickTop + 4).toFixed(1)}' stroke='#475569' stroke-width='1'/>`);
+        parts.push(`<text x='${x.toFixed(1)}' y='${yText}' text-anchor='${anchor}' fill='#94a3b8' font-size='10'>${t.label}</text>`);
+      });
+      return parts.join("");
+    }
+    if (curH > 24 && curH <= 96) {
+      const seenMajor = new Set();
+      const seenMinor = new Set();
+      const dtf = new Intl.DateTimeFormat("sv-SE", {
+        timeZone: "Europe/Stockholm",
+        year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", hour12: false
+      });
+      for (let i = 0; i < ser.length; i++) {
+        const d = new Date(ser[i].bucket_utc);
+        if (isNaN(d)) continue;
+        const map = Object.fromEntries(dtf.formatToParts(d).filter(x => x.type !== "literal").map(x => [x.type, x.value]));
+        const hr = Number(map.hour), mn = Number(map.minute);
+        const dayKey = `${map.year}-${map.month}-${map.day}`;
+        const x = xOf(i);
+        if (mn <= 5 && hr % 6 === 0) {
+          const k = `${dayKey} ${String(hr).padStart(2, "0")}`;
+          if (!seenMajor.has(k)) {
+            seenMajor.add(k);
+            const isMidnight = hr === 0;
+            const label = isMidnight ? `${map.day}/${map.month} 00:00` : `${String(hr).padStart(2, "0")}:00`;
+            parts.push(`<line x1='${x.toFixed(1)}' y1='${yTickTop}' x2='${x.toFixed(1)}' y2='${(yTickTop + (isMidnight ? 6 : 4)).toFixed(1)}' stroke='${isMidnight ? "#94a3b8" : "#475569"}' stroke-width='${isMidnight ? "1.3" : "1"}'/>`);
+            parts.push(`<text x='${x.toFixed(1)}' y='${yText}' text-anchor='middle' fill='${isMidnight ? "#cbd5e1" : "#94a3b8"}' font-size='10' font-weight='${isMidnight ? "600" : "400"}'>${label}</text>`);
+          }
+        } else if (mn <= 5 && hr % 3 === 0) {
+          const mk = `${dayKey} ${String(hr).padStart(2, "0")}`;
+          if (!seenMinor.has(mk)) {
+            seenMinor.add(mk);
+            parts.push(`<line x1='${x.toFixed(1)}' y1='${yTickTop}' x2='${x.toFixed(1)}' y2='${(yTickTop + 3).toFixed(1)}' stroke='#334155' stroke-width='1'/>`);
+          }
+        }
+      }
+      return parts.join("");
+    }
+    if (curH > 96 && curH <= 168) {
+      const seenDay = new Set();
+      const seenHalfDay = new Set();
+      const dtf = new Intl.DateTimeFormat("sv-SE", {
+        timeZone: "Europe/Stockholm",
+        year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", hour12: false
+      });
+      for (let i = 0; i < ser.length; i++) {
+        const d = new Date(ser[i].bucket_utc);
+        if (isNaN(d)) continue;
+        const map = Object.fromEntries(dtf.formatToParts(d).filter(x => x.type !== "literal").map(x => [x.type, x.value]));
+        const hr = Number(map.hour), mn = Number(map.minute);
+        const dayKey = `${map.year}-${map.month}-${map.day}`;
+        const x = xOf(i);
+        if (mn < 15 && hr === 0 && !seenDay.has(dayKey)) {
+          seenDay.add(dayKey);
+          const anchor = x < pL + 24 ? "start" : (x > W - pR - 24 ? "end" : "middle");
+          parts.push(`<line x1='${x.toFixed(1)}' y1='${yTickTop}' x2='${x.toFixed(1)}' y2='${(yTickTop + 6).toFixed(1)}' stroke='#94a3b8' stroke-width='1.3'/>`);
+          parts.push(`<text x='${x.toFixed(1)}' y='${yText}' text-anchor='${anchor}' fill='#cbd5e1' font-size='10' font-weight='600'>${map.day}/${map.month}</text>`);
+        } else if (mn < 15 && hr === 12) {
+          const hk = `${dayKey} 12`;
+          if (!seenHalfDay.has(hk)) {
+            seenHalfDay.add(hk);
+            parts.push(`<line x1='${x.toFixed(1)}' y1='${yTickTop}' x2='${x.toFixed(1)}' y2='${(yTickTop + 4).toFixed(1)}' stroke='#475569' stroke-width='1'/>`);
+          }
+        }
+      }
+      return parts.join("");
+    }
+    if (curH > 168) {
+  const seenDay = new Set();
+  const dtf = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Europe/Stockholm",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hour12: false
+  });
+  for (let i = 0; i < ser.length; i++) {
+    const d = new Date(ser[i].bucket_utc);
+    if (isNaN(d)) continue;
+    const map = Object.fromEntries(dtf.formatToParts(d).filter(x => x.type !== "literal").map(x => [x.type, x.value]));
+    const hr = Number(map.hour);
+    const dayKey = `${map.year}-${map.month}-${map.day}`;
+    const x = xOf(i);
+    if (hr === 0 && !seenDay.has(dayKey)) {
+      seenDay.add(dayKey);
+      const isMonthStart = map.day === "01";
+      const anchor = x < pL + 20 ? "start" : (x > W - pR - 20 ? "end" : "middle");
+      parts.push(`<line x1='${x.toFixed(1)}' y1='${yTickTop}' x2='${x.toFixed(1)}' y2='${(yTickTop + (isMonthStart ? 6 : 4)).toFixed(1)}' stroke='${isMonthStart ? "#cbd5e1" : "#64748b"}' stroke-width='${isMonthStart ? "1.3" : "1"}'/>`);
+      parts.push(`<text x='${x.toFixed(1)}' y='${yText}' text-anchor='${anchor}' fill='${isMonthStart ? "#e2e8f0" : "#94a3b8"}' font-size='9' font-weight='${isMonthStart ? "700" : "400"}'>${map.day}/${map.month}</text>`);
+    }
+  }
+  return parts.join("");
+}
+    const count = Math.min(6, ser.length);
+    for (let k = 0; k < count; k++) {
+      const idx = count === 1 ? 0 : Math.round((k / (count - 1)) * (ser.length - 1));
+      const x = xOf(idx);
+      const anchor = k === 0 ? "start" : (k === count - 1 ? "end" : "middle");
+      const label = fmtAxisTs(ser[idx].bucket_utc, curH);
+      parts.push(`<line x1='${x.toFixed(1)}' y1='${yTickTop}' x2='${x.toFixed(1)}' y2='${(yTickTop + 4).toFixed(1)}' stroke='#475569' stroke-width='1'/>`);
+      parts.push(`<text x='${x.toFixed(1)}' y='${yText}' text-anchor='${anchor}' fill='#94a3b8' font-size='10'>${label}</text>`);
+    }
+    return parts.join("");
+  };
   const pl = (fn, yfn, c, w) => {
     const segs = []; let cur = [];
     ser.forEach((r, i) => {
@@ -90,22 +239,22 @@ async function loadPq(h) {
   const vph = 175 - pT - pB, aph = 155 - pT - pB;
   const yV = v => pT + vph - ((Math.min(245, Math.max(200, Number(v || 230))) - 200) / 45) * vph;
   const yA = a => pT + aph - (Math.min(35, Math.max(0, Number(a || 0))) / 35) * aph;
-  if(svgV)svgV.innerHTML = `<line x1='${pL}' y1='${pT}' x2='${W-pR}' y2='${pT}' stroke='#1e293b'/><line x1='${pL}' y1='${pT+ph}' x2='${W-pR}' y2='${pT+ph}' stroke='#1e293b'/><text x='8' y='${pT+8}' fill='#94a3b8' font-size='11'>245V</text><line x1='${pL}' y1='${yV(215).toFixed(1)}' x2='${W-pR}' y2='${yV(215).toFixed(1)}' stroke='#ef4444' stroke-width='1' stroke-dasharray='4,4' opacity='0.7'/><text x='8' y='${(yV(215)+3).toFixed(1)}' fill='#ef4444' font-size='10' opacity='0.85'>215V</text><text x='8' y='${pT+vph}' fill='#94a3b8' font-size='11'>200V</text>` + pl(r=>r.v1,yV,"#38bdf8",1.6) + pl(r=>r.v2,yV,"#a78bfa",1.6) + pl(r=>r.v3,yV,"#34d399",1.6) ;
-  if(svgA)svgA.innerHTML = `<line x1="${pL}" y1="${pT}" x2="${W-pR}" y2="${pT}" stroke="#1e293b"/><line x1="${pL}" y1="${pT+aph}" x2="${W-pR}" y2="${pT+aph}" stroke="#1e293b"/><text x="8" y="${pT+8}" fill="#94a3b8" font-size="11">35A</text><line x1="${pL}" y1="${yA(20).toFixed(1)}" x2="${W-pR}" y2="${yA(20).toFixed(1)}" stroke="#ef4444" stroke-width="1" stroke-dasharray="4,4" opacity="0.75"/><text x="8" y="${(yA(20)+3).toFixed(1)}" fill="#ef4444" font-size="10" opacity="0.9">20A</text><text x="8" y="${pT+aph}" fill="#94a3b8" font-size="11">0A</text>` + pl(r=>r.a1_max,yA,"#22d3ee",1.5) + pl(r=>r.a2_max,yA,"#e879f9",1.5) + pl(r=>r.a3_max,yA,"#f59e0b",1.7);
+  if(svgV)svgV.innerHTML = `<line x1='${pL}' y1='${pT}' x2='${W-pR}' y2='${pT}' stroke='#1e293b'/><line x1='${pL}' y1='${pT+ph}' x2='${W-pR}' y2='${pT+ph}' stroke='#1e293b'/><text x='8' y='${pT+8}' fill='#94a3b8' font-size='11'>245V</text><line x1='${pL}' y1='${yV(215).toFixed(1)}' x2='${W-pR}' y2='${yV(215).toFixed(1)}' stroke='#ef4444' stroke-width='1' stroke-dasharray='4,4' opacity='0.7'/><text x='8' y='${(yV(215)+3).toFixed(1)}' fill='#ef4444' font-size='10' opacity='0.85'>215V</text><text x='8' y='${pT+vph}' fill='#94a3b8' font-size='11'>200V</text>` + pl(r=>r.v1,yV,"#38bdf8",1.6) + pl(r=>r.v2,yV,"#a78bfa",1.6) + pl(r=>r.v3,yV,"#34d399",1.6) + xAxisSvg(vph);
+  if(svgA)svgA.innerHTML = `<line x1="${pL}" y1="${pT}" x2="${W-pR}" y2="${pT}" stroke="#1e293b"/><line x1="${pL}" y1="${pT+aph}" x2="${W-pR}" y2="${pT+aph}" stroke="#1e293b"/><text x="8" y="${pT+8}" fill="#94a3b8" font-size="11">35A</text><line x1="${pL}" y1="${yA(20).toFixed(1)}" x2="${W-pR}" y2="${yA(20).toFixed(1)}" stroke="#ef4444" stroke-width="1" stroke-dasharray="4,4" opacity="0.75"/><text x="8" y="${(yA(20)+3).toFixed(1)}" fill="#ef4444" font-size="10" opacity="0.9">20A</text><text x="8" y="${pT+aph}" fill="#94a3b8" font-size="11">0A</text>` + pl(r=>r.a1_max,yA,"#22d3ee",1.5) + pl(r=>r.a2_max,yA,"#e879f9",1.5) + pl(r=>r.a3_max,yA,"#f59e0b",1.7) + xAxisSvg(aph);
   const wTop = Math.ceil(Math.max(15000, ...ser.map(r=>Number(r.w_max||0))) / 1000) * 1000, wph = 150 - pT - pB;
   const yW = val => pT + wph - (Math.max(0, Number(val || 0)) / wTop) * wph;
   document.getElementById("w-lbl").textContent = "Scale 0 – " + wTop + " W";
-  svgW.innerHTML = `<line x1='${pL}' y1='${pT}' x2='${W-pR}' y2='${pT}' stroke='#1e293b'/><line x1='${pL}' y1='${pT+wph}' x2='${W-pR}' y2='${pT+wph}' stroke='#1e293b'/><text x='6' y='${pT+8}' fill='#94a3b8' font-size='11'>${wTop}W</text>${wTop >= 9500 ? `<line x1='${pL}' y1='${yW(9500).toFixed(1)}' x2='${W-pR}' y2='${yW(9500).toFixed(1)}' stroke='#ef4444' stroke-width='1' stroke-dasharray='4,4' opacity='0.75'/><text x='6' y='${(yW(9500)+3).toFixed(1)}' fill='#ef4444' font-size='10' opacity='0.9'>9500W</text>` : ''}<text x='6' y='${pT+wph}' fill='#94a3b8' font-size='11'>0W</text>` + pl(r=>r.w_max,yW,"#f59e0b",1.8);
+  svgW.innerHTML = `<line x1='${pL}' y1='${pT}' x2='${W-pR}' y2='${pT}' stroke='#1e293b'/><line x1='${pL}' y1='${pT+wph}' x2='${W-pR}' y2='${pT+wph}' stroke='#1e293b'/><text x='6' y='${pT+8}' fill='#94a3b8' font-size='11'>${wTop}W</text>${wTop >= 9500 ? `<line x1='${pL}' y1='${yW(9500).toFixed(1)}' x2='${W-pR}' y2='${yW(9500).toFixed(1)}' stroke='#ef4444' stroke-width='1' stroke-dasharray='4,4' opacity='0.75'/><text x='6' y='${(yW(9500)+3).toFixed(1)}' fill='#ef4444' font-size='10' opacity='0.9'>9500W</text>` : ''}<text x='6' y='${pT+wph}' fill='#94a3b8' font-size='11'>0W</text>` + pl(r=>r.w_max,yW,"#f59e0b",1.8) + xAxisSvg(wph);
   const svgImb = document.getElementById("svg-imb");
   const imbTop = Math.ceil(Math.max(10, ...ser.map(imbOf)) / 5) * 5, iph = 140 - pT - pB;
   const yImb = val => pT + iph - (Math.max(0, Number(val || 0)) / imbTop) * iph;
   const imbLbl = document.getElementById("imb-lbl");
   if (imbLbl) imbLbl.textContent = "Scale 0 – " + imbTop.toFixed(0) + " A";
-  if (svgImb) svgImb.innerHTML = `<line x1='${pL}' y1='${pT}' x2='${W-pR}' y2='${pT}' stroke='#1e293b'/><line x1='${pL}' y1='${pT+iph}' x2='${W-pR}' y2='${pT+iph}' stroke='#1e293b'/><text x='6' y='${pT+8}' fill='#94a3b8' font-size='11'>${imbTop}A</text>${imbTop >= 12 ? `<line x1='${pL}' y1='${yImb(12).toFixed(1)}' x2='${W-pR}' y2='${yImb(12).toFixed(1)}' stroke='#ef4444' stroke-width='1' stroke-dasharray='4,4' opacity='0.75'/><text x='6' y='${(yImb(12)+3).toFixed(1)}' fill='#ef4444' font-size='10' opacity='0.9'>12A</text>` : ''}<text x='6' y='${pT+iph}' fill='#94a3b8' font-size='11'>0A</text>` + pl(imbOf, yImb, "#fb7185", 1.8);
+  if (svgImb) svgImb.innerHTML = `<line x1='${pL}' y1='${pT}' x2='${W-pR}' y2='${pT}' stroke='#1e293b'/><line x1='${pL}' y1='${pT+iph}' x2='${W-pR}' y2='${pT+iph}' stroke='#1e293b'/><text x='6' y='${pT+8}' fill='#94a3b8' font-size='11'>${imbTop}A</text>${imbTop >= 12 ? `<line x1='${pL}' y1='${yImb(12).toFixed(1)}' x2='${W-pR}' y2='${yImb(12).toFixed(1)}' stroke='#ef4444' stroke-width='1' stroke-dasharray='4,4' opacity='0.75'/><text x='6' y='${(yImb(12)+3).toFixed(1)}' fill='#ef4444' font-size='10' opacity='0.9'>12A</text>` : ''}<text x='6' y='${pT+iph}' fill='#94a3b8' font-size='11'>0A</text>` + pl(imbOf, yImb, "#fb7185", 1.8) + xAxisSvg(iph);
   const dvTop = Math.ceil(Math.max(15, ...ser.map(r=>Number(r.dv_max||0))) / 5) * 5, dph = 140 - pT - pB;
   const yDv = val => pT + dph - (Math.max(0, Number(val || 0)) / dvTop) * dph;
   document.getElementById("dv-lbl").textContent = "Scale 0 – " + dvTop.toFixed(0) + " V";
-  svgDv.innerHTML = `<line x1='${pL}' y1='${pT}' x2='${W-pR}' y2='${pT}' stroke='#1e293b'/><line x1='${pL}' y1='${pT+dph}' x2='${W-pR}' y2='${pT+dph}' stroke='#1e293b'/><text x='6' y='${pT+8}' fill='#94a3b8' font-size='11'>${dvTop}V</text>${dvTop >= 8 ? `<line x1='${pL}' y1='${yDv(8).toFixed(1)}' x2='${W-pR}' y2='${yDv(8).toFixed(1)}' stroke='#ef4444' stroke-width='1' stroke-dasharray='4,4' opacity='0.75'/><text x='6' y='${(yDv(8)+3).toFixed(1)}' fill='#ef4444' font-size='10' opacity='0.9'>8V</text>` : ''}<text x='6' y='${pT+dph}' fill='#94a3b8' font-size='11'>0V</text>` + pl(r=>r.dv_max,yDv,"#38bdf8",1.8);
+  svgDv.innerHTML = `<line x1='${pL}' y1='${pT}' x2='${W-pR}' y2='${pT}' stroke='#1e293b'/><line x1='${pL}' y1='${pT+dph}' x2='${W-pR}' y2='${pT+dph}' stroke='#1e293b'/><text x='6' y='${pT+8}' fill='#94a3b8' font-size='11'>${dvTop}V</text>${dvTop >= 8 ? `<line x1='${pL}' y1='${yDv(8).toFixed(1)}' x2='${W-pR}' y2='${yDv(8).toFixed(1)}' stroke='#ef4444' stroke-width='1' stroke-dasharray='4,4' opacity='0.75'/><text x='6' y='${(yDv(8)+3).toFixed(1)}' fill='#ef4444' font-size='10' opacity='0.9'>8V</text>` : ''}<text x='6' y='${pT+dph}' fill='#94a3b8' font-size='11'>0V</text>` + pl(r=>r.dv_max,yDv,"#38bdf8",1.8) + xAxisSvg(dph);
   window._pqSer = ser;
   window._pqHoverCtx = window._pqHoverCtx || {};
   const tip = document.getElementById("pq-tip") || (() => {
