@@ -86,8 +86,8 @@ fast local storage. WAL does not work well on a network mount.
   and filters with `RANGE` (`ts_utc >= ? AND ts_utc < ?`). SQLite then uses `idx_measurements_ts`. A filter such as
   `date(ts_utc,'localtime')=...` cannot use the index and reads the whole table. Tests check that both give the same rows, also on
   the days that summer time changes.
-- **The standby power** is the 15th percentile of the positive power values. SQLite finds it with `COUNT(*)` and `OFFSET`, with
-  `idx_measurements_power`. No list of values is built in Python.
+- **The standby power of a day** is the 15th percentile of the positive power values of the day. SQLite finds it with `COUNT(*)` and
+  `OFFSET`, with `idx_measurements_power`. No list of values is built in Python. A week, month or year uses the values of its days.
 - **Measured** on a made-up database with 1.05 million rows (about four months of polls at 10 s), warm cache, one core of a cloud
   server. A small home server is slower. Before the change and after it:
 
@@ -104,9 +104,9 @@ fast local storage. WAL does not work well on a network mount.
   for a year. The program deletes nothing. See Known gaps.
 - **Energy for a period** is `MAX(total_power_import_kwh) - MIN(total_power_import_kwh)` over the live rows of the period, plus
   the matching `historical_kwh` values. The program does not count exported energy.
-- **Standby load** is the 15th percentile of the positive power values of the period. The standby kWh is that power times the
-  hours. For day and now, one point is one minute. For week, month and year, one row is one poll, so the hours are the number of
-  rows times `HW_POLL_INTERVAL_SEC` divided by 3600.
+- **Standby load** is the 15th percentile of the positive power values. The standby kWh is that power times the hours. For day
+  and now, one point is one minute. For week, month and year the power is the average of the standby powers of the days, weighted by
+  their samples with a positive power, and the hours are the number of those samples times `HW_POLL_INTERVAL_SEC` divided by 3600.
 
 The price settings and how to change them are in [Price and tariff](#price-and-tariff).
 
@@ -812,7 +812,7 @@ request. Where a test can show the gap, it is an `expectedFailure` test until th
    timeout of 6 s) when a spot price is missing, at most once in `HW_TARIFF_SYNC_COOLDOWN` seconds.
 7. **The server has no sign-in** and listens on all interfaces by default. See Architecture.
    "Limit who can reach the page" in Operations has a firewall rule.
-8. **Some SQL text is put together from fixed pieces.** `m_kwh` and `calc_standby_from_w` in `api_server.py` take the `WHERE` text
+8. **Some SQL text is put together from fixed pieces.** `m_kwh` in `api_server.py` takes the `WHERE` text
    as an argument, and `pq_data.py` puts the fixed text `DV_EXPR` and the bucket expression into its queries. The callers pass fixed
    text from the code, and every value goes in as a `?` parameter. A caller must never pass text from a request.
 9. **The `/stats` cards still read the samples.** The month and year views use `daily_stats`, but the month and year numbers in `/stats`
@@ -823,7 +823,7 @@ request. Where a test can show the gap, it is an `expectedFailure` test until th
    stop of the collector), so it equals the highest minus the lowest counter of the month, except for the first day of the data.
    Voltage and current for the month and year views leave out imported rows (`csv_import`) and are the average of the daily average
    voltages (a day counts as much as any other, so the value can differ by 0.1 V from the average of all samples) and the highest
-   daily maximum current. The standby power of a month or year is the average of the daily values weighted by their samples with a
+   daily maximum current. The standby power of a week, month or year is the average of the daily values weighted by their samples with a
    positive power, not the percentile of the whole period. The first start on an old database writes every day of the history before the
    first poll, which can take a while on a database of many millions of rows.
 10. **The database only grows.** Nothing deletes or shrinks old rows, and each row keeps the whole `raw_json`. A rule that keeps

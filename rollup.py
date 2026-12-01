@@ -147,7 +147,7 @@ def fill_missing(c):
             cur.execute(
                 "INSERT OR IGNORE INTO daily_stats (day_local, " + ", ".join(COLUMNS) + ", updated_at) VALUES (?,"
                 + ",".join("?" * len(COLUMNS)) + ", datetime('now'))",
-                (day.isoformat(),) + tuple(stats[k] for k in COLUMNS),
+                (day.isoformat(),) + tuple(0 if (k == "sb_p15_w" and stats[k] is None) else stats[k] for k in COLUMNS),   # 0, not NULL: an older table says NOT NULL
             )
             written += 1
             c.commit()   # one day at a time, so a failure keeps the days that are done

@@ -32,25 +32,12 @@ class StandbyTests(unittest.TestCase):
         self.assertEqual((sb_w, sb_kwh, sb_sek), (100, 0.1, 0.2))
 
     def test_day_and_now_points_do_not_depend_on_the_poll_interval(self):
-        with mock.patch.object(self.api, "POLL_INTERVAL_SEC", 30):
+        with mock.patch.object(self.api.rollup, "POLL_INTERVAL_SEC", 30):
             self.assertEqual(self.api.calc_standby([{"val": 100} for _ in range(60)], 1.0)[1], 0.1)
 
     def test_no_points_is_no_standby(self):
         self.assertEqual(self.api.calc_standby([], 1.0), (0, 0.0, 0.0))
         self.assertEqual(self.api.calc_standby([{"val": 0}], 1.0), (0, 0.0, 0.0))
-
-    def test_week_month_and_year_rows_are_polls(self):
-        """360 rows of 100 W, 10 s apart, are one hour at 0.1 kW: 0.1 kWh."""
-        now = utc_now()
-        path = make_db([{"ts": now - timedelta(seconds=10 * i), "w": 100.0} for i in range(360)])
-        conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
-        try:
-            with mock.patch.object(self.api, "POLL_INTERVAL_SEC", 10):
-                sb_w, sb_kwh = self.api.calc_standby_from_w(conn.cursor(), "1=1", ())
-        finally:
-            conn.close()
-        self.assertEqual((sb_w, sb_kwh), (100, 0.1))
 
 
 class IntArgTests(unittest.TestCase):
@@ -335,39 +322,36 @@ class PeriodRangeTests(unittest.TestCase):
 
 
 class StandbyFromSqlTests(unittest.TestCase):
-    """The percentile that SQLite finds is the one the old Python code found."""
+    """The percentile that SQLite finds for a day is the one a sorted list gives."""
 
     def setUp(self):
-        self.api = fresh("api_server")
+        self.rollup = fresh("rollup")
 
-    def reference(self, values, poll):
+    def reference(self, values):
         vals = sorted(v for v in values if v is not None and v > 0)
         if not vals:
-            return 0, 0.0
-        idx = min(len(vals) - 1, int(len(vals) * 0.15))
-        sb_w = int(round(vals[idx]))
-        return sb_w, round((sb_w / 1000.0) * (len(vals) * poll / 3600.0), 2)
+            return 0, None
+        return len(vals), vals[min(len(vals) - 1, int(len(vals) * 0.15))]
 
     def run_case(self, values):
-        now = utc_now()
-        path = make_db([{"ts": now - timedelta(seconds=10 * i), "w": v} for i, v in enumerate(values)])
+        noon = utc_now().replace(hour=10, minute=0, second=0, microsecond=0) - timedelta(days=2)
+        path = make_db([{"ts": noon + timedelta(seconds=10 * i), "w": v, "kwh": 1.0 + i / 1000} for i, v in enumerate(values)])
         conn = sqlite3.connect(path)
-        conn.row_factory = sqlite3.Row
         try:
-            with mock.patch.object(self.api, "POLL_INTERVAL_SEC", 10):
-                return self.api.calc_standby_from_w(conn.cursor(), "1=1", ())
+            day = conn.execute("SELECT date(?, 'localtime')", (noon.isoformat(),)).fetchone()[0]
+            stats = self.rollup.day_stats(conn.cursor(), day)
         finally:
             conn.close()
+        return (0, None) if stats is None else (stats["n_pos"], stats["sb_p15_w"])
 
     def test_random_data_gives_the_same_answer_as_the_reference(self):
         rng = random.Random(5)
         for size in (1, 2, 3, 7, 20, 99, 100, 101, 500):
             values = [rng.choice((None, 0.0, -5.0, rng.uniform(1, 5000), 120.0, 120.0)) for _ in range(size)]
-            self.assertEqual(self.run_case(values), self.reference(values, 10), size)
+            self.assertEqual(self.run_case(values), self.reference(values), size)
 
     def test_no_positive_value_is_no_standby(self):
-        self.assertEqual(self.run_case([0.0, 0.0, -1.0]), (0, 0.0))
-        self.assertEqual(self.run_case([]), (0, 0.0))
+        self.assertEqual(self.run_case([0.0, 0.0, -1.0]), (0, None))
 
     def test_the_power_index_is_created_by_the_collector(self):
         path = make_db()
