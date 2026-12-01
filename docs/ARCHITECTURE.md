@@ -417,18 +417,17 @@ the current, for example the blue spike at 18:00 in the screenshot, which is one
 
 **WEEK.** Bars show the kWh of each day of the selected week. The title shows the week number. The line charts below show the
 average voltage and current per phase for each day. In the screenshot only Monday and Tuesday have data, because the week has
-just started. The line charts draw the days without data as 0, which makes a steep drop. This is a known display gap, see
-Known gaps.
+just started. The line charts leave a gap for a day without data.
 
 ![WEEK card: kWh per day, voltage and current per day](images/ui-week.png)
 
 **MONTH.** Bars show the kWh of each month of the selected year, and `<` and `>` change the year. The card itself shows the
-current month. The line charts below show the monthly averages. Months without data are drawn as 0 here too.
+current month. The line charts below show the monthly averages. Months without data leave a gap here too.
 
 ![MONTH card: kWh per day](images/ui-month.png)
 
 **YEAR.** One bar for each year that has data. The line charts below connect the yearly averages. With only two years they are
-a straight line from 0, which says nothing yet.
+a short line, which says nothing yet.
 
 ![YEAR card: kWh per month](images/ui-year.png)
 
@@ -804,5 +803,3 @@ request. Where a test can show the gap, it is an `expectedFailure` test until th
 10. **The database only grows.** Nothing deletes or shrinks old rows, and each row keeps the whole `raw_json`. A rule that keeps
     the full rows for some months and then only the columns the pages use, or an archive, would stop the growth. It breaks the
     rule that the program never changes a measurement, so it needs a decision.
-11. **The line charts of the week, month and year views draw a period without data as 0.** A missing day or month should leave a
-    gap in the line, not a drop to 0 V and 0 A. The fix is in `ui.html`: skip the null values when the path is drawn.

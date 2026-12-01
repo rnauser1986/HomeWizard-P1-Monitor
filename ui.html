@@ -187,7 +187,8 @@ function drawMulti(elSvg, rows, keys, unit, hdrId, fMin, fMax){
 const vbW=Math.max(960,Math.round(elSvg.getBoundingClientRect().width)||960),vbH=210;
 elSvg.setAttribute('viewBox','0 0 '+vbW+' '+vbH);elSvg.innerHTML='';
 const pl=16,pr=56,pt=14,pb=26,w=vbW-pl-pr,h=vbH-pt-pb,by=pt+h,vals=[];
-for(const r of (rows||[]))for(const k of keys){const n=Number(r[k]);if(Number.isFinite(n))vals.push(n);}
+const nv=x=>(x==null||x==='')?null:(Number.isFinite(Number(x))?Number(x):null);
+for(const r of (rows||[]))for(const k of keys){const n=nv(r[k]);if(n!==null)vals.push(n);}
 const rMin=vals.length?Math.min(...vals):fMin,rMax=vals.length?Math.max(...vals):fMax;
 const minV=Math.min(fMin,Math.floor(rMin/2)*2),maxV=Math.max(fMax,Math.ceil(rMax/2)*2),span=Math.max(1,maxV-minV);
 for(let i=0;i<=4;i++){const yv=minV+span*(i/4),y=by-((yv-minV)/span)*h;
@@ -195,11 +196,11 @@ el('line',{x1:pl,y1:y,x2:pl+w,y2:y,stroke:'#1f2937','stroke-width':1},elSvg);
 el('text',{x:pl+w+8,y:y+3,fill:'#64748b','font-size':10},elSvg).textContent=Number(yv.toFixed(unit==='A'?1:0));}
 if(!rows||!rows.length){el('text',{x:pl+w/2,y:pt+h/2,'text-anchor':'middle',fill:'#94a3b8','font-size':13},elSvg).textContent='No data';return;}
 const cols=['#e879f9','#c084fc','#38bdf8'];
-keys.forEach((k,ki)=>{const pts=[];rows.forEach((r,i)=>{const n=Number(r[k]);if(!Number.isFinite(n))return;
-const x=rows.length===1?(pl+w/2):(pl+(i/(rows.length-1))*w),y=by-Math.max(0,Math.min(1,(n-minV)/span))*h;pts.push({x,y});});
-if(pts.length>1)el('path',{d:pts.map((pt0,idx)=>(idx===0?'M':'L')+pt0.x.toFixed(1)+','+pt0.y.toFixed(1)).join(' '),fill:'none',stroke:cols[ki],strokeWidth:1.8,'stroke-width':1.8},elSvg);});
+keys.forEach((k,ki)=>{const pts=[];rows.forEach((r,i)=>{const n=nv(r[k]);if(n===null)return;
+const x=rows.length===1?(pl+w/2):(pl+(i/(rows.length-1))*w),y=by-Math.max(0,Math.min(1,(n-minV)/span))*h;pts.push({x,y,i});});
+if(pts.length>1)el('path',{d:pts.map((pt0,idx)=>(idx===0||pts[idx-1].i!==pt0.i-1?'M':'L')+pt0.x.toFixed(1)+','+pt0.y.toFixed(1)).join(' '),fill:'none',stroke:cols[ki],strokeWidth:1.8,'stroke-width':1.8},elSvg);pts.forEach((p,idx)=>{if((idx===0||pts[idx-1].i!==p.i-1)&&(idx===pts.length-1||pts[idx+1].i!==p.i+1))el('circle',{cx:p.x,cy:p.y,r:1.8,fill:cols[ki]},elSvg);});});
 const last=rows[rows.length-1]||{},hEl=document.getElementById(hdrId);
-if(hEl){const f=keys.map(k=>last[k]!=null?Number(last[k]).toFixed(1):'-');
+if(hEl){const f=keys.map(k=>{const n=nv(last[k]);return n!==null?n.toFixed(1):'-';});
 hEl.innerHTML='<span style="color:#e879f9">'+f[0]+'</span> <span style="color:#c084fc">'+f[1]+'</span> <span style="color:#38bdf8">'+f[2]+'</span> <span style="color:#94a3b8;font-size:12px;font-weight:400">'+unit+'</span>';}
 const xt=Math.min(8,rows.length);
 for(let i=0;i<xt;i++){const idx=Math.min(rows.length-1,Math.round((i/Math.max(1,xt-1))*(rows.length-1)));
@@ -223,7 +224,7 @@ if(d<bd){bd=d;idx=i;}
 }
 const row=rows[idx]||{},px=rows.length===1?(pl+w/2):(pl+(idx/(rows.length-1))*w);
 vl.setAttribute('x1',px);vl.setAttribute('x2',px);vl.setAttribute('opacity',1);
-const fVals=keys.map(k=>{const n=Number(row[k]);return Number.isFinite(n)?n:null;});
+const fVals=keys.map(k=>nv(row[k]));
 fVals.forEach((n,ki)=>{
 if(n!=null){
 const py=by-Math.max(0,Math.min(1,(n-minV)/span))*h;
