@@ -34,7 +34,7 @@ def day_stats(cur, day):
     ).fetchone()
     if not row[0]:
         return None
-    out = dict(zip(COLUMNS[:9], (float(row[1] or 0.0),) + tuple(row[2:])))
+    out = dict(zip(COLUMNS[:9], (float(row[1] or 0.0),) + tuple(row[2:]), strict=True))
     # The standby power is the 15th percentile of the positive power values, as in the period views.
     base = " FROM measurements WHERE active_power_w > 0 AND " + RANGE + " AND " + NOT_IMPORT
     n = cur.execute("SELECT COUNT(*)" + base, bounds).fetchone()[0]
@@ -60,7 +60,7 @@ def read_days(cur, first=None, last=None):
         rows = cur.execute("SELECT day_local, " + ", ".join(COLUMNS) + " FROM daily_stats WHERE 1=1" + where + " ORDER BY day_local", params).fetchall()
     except sqlite3.OperationalError:
         return []
-    return [dict(zip(("day_local",) + COLUMNS, tuple(r))) for r in rows]
+    return [dict(zip(("day_local",) + COLUMNS, tuple(r), strict=True)) for r in rows]
 
 
 def days_with_live(cur):
