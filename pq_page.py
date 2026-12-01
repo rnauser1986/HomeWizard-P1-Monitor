@@ -62,7 +62,7 @@ async function loadPq(h) {
   const ser = d.series || [];
   const imbOf = r => {
     const vals = [r.a1_max, r.a2_max, r.a3_max].filter(x => x !== null && x !== undefined).map(Number).filter(Number.isFinite);
-    return vals.length ? (Math.max(...vals) - Math.min(...vals)) : null;
+    return vals.length >= 2 ? (Math.max(...vals) - Math.min(...vals)) : null;
   };
   document.getElementById("pts-lbl").textContent = ser.length + " samples";
   const svgV = document.getElementById("svg-v"), svgA = document.getElementById("svg-a"), svgW = document.getElementById("svg-w"), svgDv = document.getElementById("svg-dv");
@@ -169,35 +169,35 @@ async function loadPq(h) {
 
       let body = "";
       if (kind === "v") {
-        const ys = [cy1(r.v1), cy1(r.v2), cy1(r.v3)];
+        const ys = [r.v1, r.v2, r.v3].map(x => x == null ? NaN : cy1(x));
         dots.forEach((d, i) => {
           d.setAttribute("cx", gx);
           d.setAttribute("cy", Number.isFinite(ys[i]) ? ys[i].toFixed(1) : String(pT));
-          d.setAttribute("visibility", "visible");
+          d.setAttribute("visibility", Number.isFinite(ys[i]) ? "visible" : "hidden");
         });
         body = `<div><span style='color:#38bdf8'>L1: ${r.v1 ?? "-"} V</span> · <span style='color:#a78bfa'>L2: ${r.v2 ?? "-"} V</span> · <span style='color:#34d399'>L3: ${r.v3 ?? "-"} V</span></div>`;
       } else if (kind === "a") {
-        const ys = [cy1(r.a1_max), cy1(r.a2_max), cy1(r.a3_max)];
-        dots.forEach((d, i) => { d.setAttribute("cx", gx); d.setAttribute("cy", Number.isFinite(ys[i]) ? ys[i].toFixed(1) : String(pT)); d.setAttribute("visibility", "visible"); });
+        const ys = [r.a1_max, r.a2_max, r.a3_max].map(x => x == null ? NaN : cy1(x));
+        dots.forEach((d, i) => { d.setAttribute("cx", gx); d.setAttribute("cy", Number.isFinite(ys[i]) ? ys[i].toFixed(1) : String(pT)); d.setAttribute("visibility", Number.isFinite(ys[i]) ? "visible" : "hidden"); });
         body = `<div><span style='color:#22d3ee'>A1: ${r.a1_max ?? r.a1 ?? "-"} A</span> · <span style='color:#e879f9'>A2: ${r.a2_max ?? r.a2 ?? "-"} A</span> · <span style='color:#f59e0b'>A3: ${r.a3_max ?? r.a3 ?? "-"} A</span></div>`;
       } else if (kind === "w") {
-        const yw = cy1(r.w_max);
+        const yw = r.w_max == null ? NaN : cy1(r.w_max);
         dots[0].setAttribute("cx", gx);
         dots[0].setAttribute("cy", Number.isFinite(yw) ? yw.toFixed(1) : String(pT));
-        dots[0].setAttribute("visibility", "visible");
+        dots[0].setAttribute("visibility", Number.isFinite(yw) ? "visible" : "hidden");
         body = `<div style='color:#f59e0b'>Max power: ${r.w_max ?? "-"} W</div>`;
       } else if (kind === "imb") {
         const val = imbOf(r);
         const yi = val == null ? NaN : cy1(val);
         dots[0].setAttribute("cx", gx);
         dots[0].setAttribute("cy", Number.isFinite(yi) ? yi.toFixed(1) : String(pT));
-        dots[0].setAttribute("visibility", "visible");
+        dots[0].setAttribute("visibility", Number.isFinite(yi) ? "visible" : "hidden");
         body = `<div style='color:#fb7185'>Phase imbalance: ${val == null ? "-" : val.toFixed(1) + " A"}</div><div style='color:#94a3b8'>A1: ${r.a1_max ?? r.a1 ?? "-"} A · A2: ${r.a2_max ?? r.a2 ?? "-"} A · A3: ${r.a3_max ?? r.a3 ?? "-"} A</div>`;
       } else {
-        const yd = cy1(r.dv_max);
+        const yd = r.dv_max == null ? NaN : cy1(r.dv_max);
         dots[0].setAttribute("cx", gx);
         dots[0].setAttribute("cy", Number.isFinite(yd) ? yd.toFixed(1) : String(pT));
-        dots[0].setAttribute("visibility", "visible");
+        dots[0].setAttribute("visibility", Number.isFinite(yd) ? "visible" : "hidden");
         body = `<div style='color:#38bdf8'>ΔV: ${r.dv_max != null ? Number(r.dv_max).toFixed(1) + " V" : "-"}</div>`;
       }
 
