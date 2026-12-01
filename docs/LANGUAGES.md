@@ -5,7 +5,7 @@ The program comes in English (`en`, the default) and Swedish (`sv`). Everything 
 - the statistics page and the power quality page,
 - the names of the days and the months, and the week label (`week 48`),
 - the texts of the alarms (the Signal messages and the log line after the tag),
-- the label of the currency: `SEK` is `kr` in Swedish.
+- the label of the currency: `SEK` is `kr` in Swedish (`HW_CURRENCY=EUR` shows `EUR`, and `€` in Swedish).
 
 The tags in the log (`[VOLTAGE_LOW]`, `[POLL_ERR]` and so on), the other log lines and the JSON field names stay English, so a
 search in the log works in every language.

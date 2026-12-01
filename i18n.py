@@ -4,7 +4,7 @@ import json
 import os
 import re
 
-from config import BASE_DIR, LANGUAGE
+from config import BASE_DIR, CURRENCY, CURRENCY_PROBLEM, LANGUAGE
 
 LANG_DIR = os.path.join(str(BASE_DIR), "lang")
 _CODE = re.compile(r"^[a-z]{2,3}(-[A-Za-z]{2,4})?$")
@@ -44,6 +44,9 @@ def _breaks_page(key, value):
 
 
 PACK, PROBLEM = load_pack(LANGUAGE)
+PROBLEM = "; ".join(p for p in (PROBLEM, CURRENCY_PROBLEM) if p) or None
+# The pages are written with SEK. With HW_CURRENCY=EUR every whole word SEK becomes EUR before the language pack is used.
+_SEK = re.compile(r"(?<!\w)SEK(?!\w)")
 
 
 def t(text, pack=None, **values):
@@ -79,20 +82,21 @@ _PAGES = {}
 def translate_page(html, pack=None, compiled=None):
     """Translate a page: every text of the pack that is in the page is replaced, in one pass. The page is made
     for English, so a page and a pack that do not match leave English text, never a broken page."""
+    source = html
     if pack is None:
         pack, compiled = PACK, _COMPILED
-        if not pack:
+        if not pack and CURRENCY == "SEK":
             return html
         cached = _PAGES.get(html)
         if cached is not None:
             return cached
+        if CURRENCY != "SEK":
+            html = _SEK.sub(CURRENCY, html)
     elif compiled is None:
         compiled = compile_pack(pack)
-    if compiled is None:
-        return html
-    out = compiled.sub(lambda m: pack[m.group(0)], html)
+    out = html if compiled is None else compiled.sub(lambda m: pack[m.group(0)], html)
     if pack is PACK:
         if len(_PAGES) > 16:
             _PAGES.clear()
-        _PAGES[html] = out
+        _PAGES[source] = out
     return out

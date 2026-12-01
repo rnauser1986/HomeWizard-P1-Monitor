@@ -5,7 +5,8 @@ import urllib.request
 from datetime import datetime, timedelta
 
 from config import (
-    DEFAULT_FIXED_SEK,
+    CURRENCY,
+    DEFAULT_FIXED_PRICE,
     DEFAULT_PRICE_AREA,
     DEFAULT_TARIFF_START_DATE,
     TARIFF_MAX_SLOT_AGE_HOURS as MAX_SLOT_AGE_HOURS,
@@ -14,6 +15,12 @@ from config import (
 
 USER_AGENT = "HomeWizard-P1-Monitor"
 _last_sync_attempt = 0.0
+_warned_currency = False
+
+# Where the spot prices are kept, and the name of the price in the answer of the service. SEK keeps the table of the first version.
+SPOT_TABLE = "spot_prices" if CURRENCY == "SEK" else "spot_prices_" + CURRENCY.lower()
+SPOT_COLUMN = CURRENCY.lower() + "_per_kwh"
+SPOT_FIELD = CURRENCY + "_per_kWh"
 
 
 def get_cfg(cur):
@@ -25,11 +32,24 @@ def get_cfg(cur):
             "mode": "fixed",
             "interval_min": 60,
             "area": DEFAULT_PRICE_AREA,
-            "fixed_sek": DEFAULT_FIXED_SEK,
+            "fixed_sek": DEFAULT_FIXED_PRICE,
             "add_sek": 0.0,
             "vat_pct": 25.0,
         }
-    return dict(r)
+    cfg = dict(r)
+    # A row says which currency its prices are in. A row without it is SEK (the first version). A row in the other currency
+    # keeps its mode, zone, interval and VAT, but its fixed price and surcharge are not used: they would be taken for the
+    # wrong currency.
+    if (cfg.get("currency") or "SEK") != CURRENCY:
+        global _warned_currency
+        if not _warned_currency:
+            _warned_currency = True
+            print(f"[CONFIG] tariff_config row 1 holds prices in {cfg.get('currency') or 'SEK'}, but HW_CURRENCY is {CURRENCY}. "
+                  f"The fixed price is {DEFAULT_FIXED_PRICE} and the surcharge 0 until you set currency='{CURRENCY}' and the "
+                  "prices in that currency (docs/ARCHITECTURE.md, Price and tariff).", flush=True)
+        cfg["fixed_sek"] = DEFAULT_FIXED_PRICE
+        cfg["add_sek"] = 0.0
+    return cfg
 
 
 def apply_tariff(base_sek, cfg):
@@ -59,14 +79,14 @@ def fetch_day_spots(db_path, area, day_str):
     try:
         for it in items:
             ts = str(it.get("time_start", ""))[:16].replace("T", " ")
-            val = it.get("SEK_per_kWh")
+            val = it.get(SPOT_FIELD)
             if ts and val is not None:
                 try:
                     fval = float(val)
                 except (TypeError, ValueError):
                     continue
                 c.execute(
-                    "INSERT OR REPLACE INTO spot_prices(slot_key, sek_per_kwh) VALUES(?,?)",
+                    f"INSERT OR REPLACE INTO {SPOT_TABLE}(slot_key, {SPOT_COLUMN}) VALUES(?,?)",
                     (ts, fval),
                 )
         c.commit()
@@ -90,7 +110,7 @@ def sync_spots(db_path, area, force=False):
 def _lookup_slot(cur, key, target_dt):
     """The newest spot price at or before the slot. None when there is none, or it is older than MAX_SLOT_AGE_HOURS."""
     row = cur.execute(
-        "SELECT slot_key, sek_per_kwh FROM spot_prices WHERE slot_key<=? ORDER BY slot_key DESC LIMIT 1",
+        f"SELECT slot_key, {SPOT_COLUMN} FROM {SPOT_TABLE} WHERE slot_key<=? ORDER BY slot_key DESC LIMIT 1",
         (key,),
     ).fetchone()
     if not row:
@@ -102,18 +122,18 @@ def _lookup_slot(cur, key, target_dt):
             return None
     except ValueError:
         pass
-    return float(row["sek_per_kwh"])
+    return float(row[SPOT_COLUMN])
 
 
 def effective_rate(cur, db_path, ts_local_str=None):
-    """The price in SEK per kWh for a local time (default: now), with surcharge and VAT."""
+    """The price per kWh in the chosen currency for a local time (default: now), with surcharge and VAT."""
     cfg = get_cfg(cur)
     if not ts_local_str:
         ts_local_str = cur.execute("SELECT strftime('%Y-%m-%d %H:%M','now','localtime') t").fetchone()["t"]
     if ts_local_str[:10] < str(cfg.get("start_date") or DEFAULT_TARIFF_START_DATE):
-        return apply_tariff(cfg.get("fixed_sek") or DEFAULT_FIXED_SEK, cfg)
+        return apply_tariff(cfg.get("fixed_sek") or DEFAULT_FIXED_PRICE, cfg)
     if cfg.get("mode") != "dynamic":
-        return apply_tariff(cfg.get("fixed_sek") or DEFAULT_FIXED_SEK, cfg)
+        return apply_tariff(cfg.get("fixed_sek") or DEFAULT_FIXED_PRICE, cfg)
 
     step = 15 if int(cfg.get("interval_min") or 60) == 15 else 60
     dt = datetime.strptime(ts_local_str[:16], "%Y-%m-%d %H:%M")
@@ -131,5 +151,5 @@ def effective_rate(cur, db_path, ts_local_str=None):
             chk_con.close()
 
     if base is None:
-        base = float(cfg.get("fixed_sek") or DEFAULT_FIXED_SEK)
+        base = float(cfg.get("fixed_sek") or DEFAULT_FIXED_PRICE)
     return apply_tariff(base, cfg)

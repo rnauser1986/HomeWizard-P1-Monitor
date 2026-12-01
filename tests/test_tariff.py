@@ -22,9 +22,9 @@ class TariffTestCase(unittest.TestCase):
 
     def set_config(self, **values):
         base = {"id": 1, "start_date": "2026-11-01", "mode": "fixed", "interval_min": 60, "area": "SE3",
-                "fixed_sek": 1.5, "add_sek": 0.0, "vat_pct": 0.0}
+                "fixed_sek": 1.5, "add_sek": 0.0, "vat_pct": 0.0, "currency": "SEK"}
         base.update(values)
-        self.conn.execute("INSERT OR REPLACE INTO tariff_config VALUES (:id,:start_date,:mode,:interval_min,:area,:fixed_sek,:add_sek,:vat_pct)", base)
+        self.conn.execute("INSERT OR REPLACE INTO tariff_config (id, start_date, mode, interval_min, area, fixed_sek, add_sek, vat_pct, currency) VALUES (:id,:start_date,:mode,:interval_min,:area,:fixed_sek,:add_sek,:vat_pct,:currency)", base)
         self.conn.commit()
 
     def add_spot(self, slot, sek):
@@ -47,7 +47,7 @@ class DefaultConfigTests(TariffTestCase):
     def test_an_empty_table_gives_the_defaults_from_the_settings(self):
         cfg = self.mod.get_cfg(self.conn.cursor())
         self.assertEqual(cfg["mode"], "fixed")
-        self.assertEqual(cfg["fixed_sek"], self.mod.DEFAULT_FIXED_SEK)
+        self.assertEqual(cfg["fixed_sek"], self.mod.DEFAULT_FIXED_PRICE)
         self.assertEqual(cfg["area"], self.mod.DEFAULT_PRICE_AREA)
         self.assertEqual(cfg["start_date"], self.mod.DEFAULT_TARIFF_START_DATE)
 
@@ -171,6 +171,77 @@ class FetchTests(TariffTestCase):
                 mock.patch("builtins.print") as printed:
             self.mod.fetch_day_spots(self.path, "SE3", "2026-11-24")
         self.assertIn("[SPOT_ERR]", printed.call_args.args[0])
+
+
+class EuroTests(unittest.TestCase):
+    """HW_CURRENCY=EUR: its own spot table, the euro field of the service, and a tariff row in kronor is not used."""
+
+    def setUp(self):
+        import config
+        import tariff_mod
+        # The cleanups run last in, first out: the environment goes back first, then the modules are read again.
+        self.addCleanup(lambda: (fresh("config"), fresh("tariff_mod")))
+        patcher = mock.patch.dict("os.environ", {"HW_CURRENCY": "EUR"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        fresh("config")
+        self.config = config
+        self.mod = fresh("tariff_mod")
+        del tariff_mod
+        self.path = make_db()
+        self.conn = sqlite3.connect(self.path)
+        self.conn.row_factory = sqlite3.Row
+        self.addCleanup(self.conn.close)
+
+    def test_the_fixed_price_defaults_to_a_euro_price(self):
+        self.assertEqual(self.config.CURRENCY, "EUR")
+        self.assertEqual(self.config.DEFAULT_FIXED_PRICE, 0.15)
+        self.assertEqual(self.mod.effective_rate(self.conn.cursor(), self.path, "2026-12-01 10:00"), round(0.15 * 1.25, 4))
+
+    def test_the_old_name_of_the_price_still_works(self):
+        with mock.patch.dict("os.environ", {"HW_DEFAULT_FIXED_SEK": "2.5"}):
+            self.assertEqual(fresh("config").DEFAULT_FIXED_PRICE, 2.5)
+        with mock.patch.dict("os.environ", {"HW_DEFAULT_FIXED_SEK": "2.5", "HW_DEFAULT_FIXED_PRICE": "0.2"}):
+            self.assertEqual(fresh("config").DEFAULT_FIXED_PRICE, 0.2)
+
+    def test_a_bad_currency_is_sek_and_the_log_says_so(self):
+        with mock.patch.dict("os.environ", {"HW_CURRENCY": "usd"}):
+            config = fresh("config")
+            self.assertEqual(config.CURRENCY, "SEK")
+            self.assertIn("'USD'", config.CURRENCY_PROBLEM)
+
+    def test_the_spot_prices_come_in_euro_and_go_to_their_own_table(self):
+        items = [{"time_start": "2026-12-01T12:00:00+01:00", "SEK_per_kWh": 9.0, "EUR_per_kWh": 0.8}]
+        with mock.patch.object(self.mod.urllib.request, "urlopen", return_value=reply(items)):
+            self.mod.fetch_day_spots(self.path, "SE3", "2026-12-01")
+        self.assertEqual(dict(self.conn.execute("SELECT slot_key, eur_per_kwh FROM spot_prices_eur").fetchall()), {"2026-12-01 12:00": 0.8})
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM spot_prices").fetchone()[0], 0)
+
+    def test_the_dynamic_price_reads_the_euro_table(self):
+        self.conn.execute("INSERT INTO tariff_config (id, start_date, mode, interval_min, area, fixed_sek, add_sek, vat_pct, currency) "
+                          "VALUES (1, '2026-11-01', 'dynamic', 60, 'SE3', 0.15, 0.0, 0.0, 'EUR')")
+        self.conn.execute("INSERT INTO spot_prices_eur VALUES ('2026-12-01 12:00', 0.8)")
+        self.conn.commit()
+        self.assertEqual(self.mod.effective_rate(self.conn.cursor(), self.path, "2026-12-01 12:30"), 0.8)
+
+    def test_a_row_in_kronor_is_not_used_for_the_prices(self):
+        self.conn.execute("INSERT INTO tariff_config (id, start_date, mode, interval_min, area, fixed_sek, add_sek, vat_pct) "
+                          "VALUES (1, '2026-11-01', 'fixed', 60, 'SE3', 1.5, 0.08, 0.0)")
+        self.conn.commit()
+        with mock.patch("builtins.print") as out:
+            rate = self.mod.effective_rate(self.conn.cursor(), self.path, "2026-12-01 12:30")
+            self.mod.effective_rate(self.conn.cursor(), self.path, "2026-12-01 12:30")
+        self.assertEqual(rate, 0.15)
+        self.assertEqual(out.call_count, 1)
+        self.assertIn("[CONFIG]", out.call_args[0][0])
+
+    def test_kronor_keep_the_table_and_the_field_of_the_first_version(self):
+        self.assertEqual(self.mod.SPOT_TABLE, "spot_prices_eur")
+        with mock.patch.dict("os.environ", {"HW_CURRENCY": "SEK"}):
+            fresh("config")
+            mod = fresh("tariff_mod")
+            self.assertEqual(mod.SPOT_TABLE, "spot_prices")
+            self.assertEqual(mod.SPOT_FIELD, "SEK_per_kWh")
 
 
 if __name__ == "__main__":

@@ -117,6 +117,7 @@ class SwedishPackTests(unittest.TestCase):
     def test_every_text_of_the_pack_is_used_somewhere(self):
         import pq_page
         sources = open(os.path.join(ROOT, "ui.html"), encoding="utf-8").read() + pq_page.PQ_HTML
+        sources += sources.replace("SEK", "EUR")   # the text of the pages with HW_CURRENCY=EUR
         texts = python_texts() | {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
         for key in self.sv:
@@ -203,6 +204,36 @@ class UseTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"HW_LANG": ""}):
             self.assertEqual(fresh("config").LANGUAGE, "en")
         fresh("config")
+
+
+class CurrencyPageTests(unittest.TestCase):
+    def tearDown(self):
+        fresh("config")
+        fresh("i18n")
+
+    def page(self, env):
+        with mock.patch.dict(os.environ, env):
+            fresh("config")
+            i18n = fresh("i18n")
+            return i18n.translate_page("<b>Month SEK</b> d.day_sek+' SEK' MONTH SEK SEKTION")
+
+    def test_euro_replaces_the_whole_word_sek(self):
+        self.assertEqual(self.page({"HW_CURRENCY": "EUR", "HW_LANG": "en"}), "<b>Month EUR</b> d.day_sek+' EUR' MONTH EUR SEKTION")
+
+    def test_swedish_euro_pages_use_the_euro_sign(self):
+        page = self.page({"HW_CURRENCY": "EUR", "HW_LANG": "sv"})
+        sv = pack("sv")
+        self.assertEqual(page, f"<b>{sv['Month EUR']}</b> d.day_sek+' {sv['EUR']}' {sv['MONTH EUR']} SEKTION")
+
+    def test_kronor_stay_as_they_were(self):
+        self.assertEqual(self.page({"HW_CURRENCY": "SEK", "HW_LANG": "en"}), "<b>Month SEK</b> d.day_sek+' SEK' MONTH SEK SEKTION")
+        sv = pack("sv")
+        self.assertEqual(self.page({"HW_CURRENCY": "SEK", "HW_LANG": "sv"}), f"<b>{sv['Month SEK']}</b> d.day_sek+' {sv['SEK']}' {sv['MONTH SEK']} SEKTION")
+
+    def test_a_bad_currency_is_in_the_problem_line(self):
+        with mock.patch.dict(os.environ, {"HW_CURRENCY": "usd", "HW_LANG": "en"}):
+            fresh("config")
+            self.assertIn("HW_CURRENCY", fresh("i18n").PROBLEM)
 
 
 if __name__ == "__main__":

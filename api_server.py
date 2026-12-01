@@ -12,7 +12,7 @@ from config import (
     API_HOST,
     API_PORT as PORT,
     DB_PATH as DB,
-    DEFAULT_FIXED_SEK,
+    DEFAULT_FIXED_PRICE,
     HEALTH_MAX_AGE_SEC,
     PQ_MAX_HOURS,
     UI_PATH as UI,
@@ -88,7 +88,7 @@ def current_rate_sek(cur):
     try:
         return float(tariff_mod.effective_rate(cur, DB))
     except Exception:
-        return float(DEFAULT_FIXED_SEK)
+        return float(DEFAULT_FIXED_PRICE)
 
 
 def _stats(c):
