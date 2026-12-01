@@ -186,12 +186,12 @@ of two modes:
 - **`dynamic`**: the spot price of the current hour or quarter, fetched from `elprisetjustnu.se`. It works for the four
   **Swedish** zones (`SE1` to `SE4`) only. Use it for a contract that follows the market.
 
-Both add a surcharge (`add_sek`) and VAT (`vat_pct`). To switch to `dynamic`, write one row in the database:
+Both add a surcharge (`add_sek`) and VAT (`vat_pct`). To switch to `dynamic`, write one row in the database (use `'EUR'` and prices in euro with `HW_CURRENCY=EUR`):
 
 ```sh
 sqlite3 /opt/homewizard/homewizard.db \
-  "INSERT OR REPLACE INTO tariff_config (id, start_date, mode, interval_min, area, fixed_sek, add_sek, vat_pct) \
-   VALUES (1, '2026-11-01', 'dynamic', 60, 'SE3', 1.50, 0.08, 25.0);"
+  "INSERT OR REPLACE INTO tariff_config (id, start_date, mode, interval_min, area, fixed_sek, add_sek, vat_pct, currency) \
+   VALUES (1, '2026-11-01', 'dynamic', 60, 'SE3', 1.50, 0.08, 25.0, 'SEK');"
 ```
 
 The cost on the pages is the energy of the whole period times the **current** price, so with `dynamic` it is a guide and not an

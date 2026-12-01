@@ -278,7 +278,7 @@ window.__u=isKr?'SEK':'kWh';
 v('ptot',d.total_kwh!=null?('↓ '+d.total_kwh+' ↑ 0.0 kWh · SEK '+d.total_sek):'');
 if((cur==='month'||isKr)&&d.total_sek!=null){v('v-month-sek',d.total_sek+' SEK');}
 const vp=document.getElementById('v-panel'),ap=document.getElementById('a-panel');
-if(isKr){if(vp)vp.style.display='none';if(ap)ap.style.display='none';const rate=(d.total_kwh&&d.total_sek!=null)?(Number(d.total_sek)/Number(d.total_kwh)):1.5;const pts=(d.points||[]).map(x=>({...x,val:Number(x.sek!=null?x.sek:(Number(x.val||0)*rate)),date_lbl:x.label+(d.year?' '+d.year:'')}));const el=document.getElementById('ch');el.innerHTML='';if(d.chart==='area')drawArea(el,pts);else drawBars(el,pts);return;}
+if(isKr){if(vp)vp.style.display='none';if(ap)ap.style.display='none';const rate=(d.total_kwh&&d.total_sek!=null)?(Number(d.total_sek)/Number(d.total_kwh)):0;const pts=(d.points||[]).map(x=>({...x,val:Number(x.sek!=null?x.sek:(Number(x.val||0)*rate)),date_lbl:x.label+(d.year?' '+d.year:'')}));const el=document.getElementById('ch');el.innerHTML='';if(d.chart==='area')drawArea(el,pts);else drawBars(el,pts);return;}
 if(vp)vp.style.display='';if(ap)ap.style.display='';
 const s=document.getElementById('ch');s.innerHTML='';
 if(d.chart==='area')drawArea(s,d.points||[]);else drawBars(s,d.points||[]);drawMulti(document.getElementById('ch-v'),d.phases||[],['v1','v2','v3'],'V','vhdr',220,245);drawMulti(document.getElementById('ch-a'),d.phases||[],['a1','a2','a3'],'A','ahdr',0,25);

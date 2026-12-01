@@ -63,8 +63,9 @@ fast local storage. WAL does not work well on a network mount.
 | --- | --- | --- |
 | `measurements` | `id`, `ts_utc`, `wifi_strength`, `active_power_w`, `active_power_l1_w` to `l3_w`, `active_voltage_l1_v` to `l3_v`, `active_current_a`, `active_current_l1_a` to `l3_a`, `total_power_import_kwh`, `total_power_export_kwh`, `raw_json` | One row for each poll. Index `idx_measurements_ts` on `ts_utc` and `idx_measurements_power` on `active_power_w`. |
 | `historical_kwh` | `period_type` (`day`, `week`, `month`, `year`), `period_key`, `kwh` | Energy from before the live polling started. The web server adds it to the live totals. |
-| `tariff_config` | `id` (always 1), `start_date`, `mode` (`fixed`, `dynamic`), `interval_min` (15, 60), `area`, `fixed_sek`, `add_sek`, `vat_pct` | The price settings. An empty table means the defaults from `.env`. |
-| `spot_prices` | `slot_key` (`YYYY-MM-DD HH:MM`), `sek_per_kwh` | A cache of the spot prices (`elprisetjustnu.se` for the Swedish zones). See [Price and tariff](#price-and-tariff). |
+| `tariff_config` | `id` (always 1), `start_date`, `mode` (`fixed`, `dynamic`), `interval_min` (15, 60), `area`, `fixed_sek`, `add_sek`, `vat_pct`, `currency` (`SEK`, `EUR`, empty means SEK) | The price settings. An empty table means the defaults from `.env`. |
+| `spot_prices` | `slot_key` (`YYYY-MM-DD HH:MM`), `sek_per_kwh` | A cache of the spot prices in SEK (`elprisetjustnu.se` for the Swedish zones). See [Price and tariff](#price-and-tariff). |
+| `spot_prices_eur` | `slot_key`, `eur_per_kwh` | The same, in EUR. Used with `HW_CURRENCY=EUR` instead of `spot_prices`. |
 | `measurements_minute` | `minute_utc` (`YYYY-MM-DDTHH:MM:00`), `n`, the lowest and highest voltage and the highest current of each phase, the highest power and spread between phases with the time of each, the sums and counts for the average voltages, and the counts of samples over each limit | One row for each minute, made from `measurements`. The power quality page reads it. See Power quality. |
 | `daily_stats` | `day_local` (`YYYY-MM-DD`), `kwh`, `kwh_first`, `kwh_last`, `v1_avg` to `v3_avg`, `a1_max` to `a3_max`, `n_pos`, `sb_p15_w`, `updated_at` | One row for each finished local day, made from `measurements` by `rollup.py`. The month and year views read it. `n_pos` is the number of samples with a positive power, `sb_p15_w` their 15th percentile (the standby power of the day). A table from an earlier version gets the missing columns at the start, and the collector fills `kwh_first` and `kwh_last` for its old rows. |
 | `measurements_minute_meta` | `key`, `value` | The power and spread limits the counts in `measurements_minute` were made for. |
@@ -219,8 +220,8 @@ the same surcharge and VAT gives 0.725.
 
 ```sh
 sqlite3 /opt/homewizard/homewizard.db \
-  "INSERT OR REPLACE INTO tariff_config (id, start_date, mode, interval_min, area, fixed_sek, add_sek, vat_pct) \
-   VALUES (1, '2026-11-01', 'dynamic', 60, 'SE3', 1.50, 0.08, 25.0);"
+  "INSERT OR REPLACE INTO tariff_config (id, start_date, mode, interval_min, area, fixed_sek, add_sek, vat_pct, currency) \
+   VALUES (1, '2026-11-01', 'dynamic', 60, 'SE3', 1.50, 0.08, 25.0, 'SEK');"
 ```
 
 With Docker the image has no `sqlite3` program, so use Python in the collector container:
@@ -229,8 +230,8 @@ With Docker the image has no `sqlite3` program, so use Python in the collector c
 docker compose exec -T collector python - <<'EOF'
 import sqlite3
 c = sqlite3.connect("/data/homewizard.db")
-c.execute("INSERT OR REPLACE INTO tariff_config (id, start_date, mode, interval_min, area, fixed_sek, add_sek, vat_pct) "
-          "VALUES (1, '2026-11-01', 'dynamic', 60, 'SE3', 1.50, 0.08, 25.0)")
+c.execute("INSERT OR REPLACE INTO tariff_config (id, start_date, mode, interval_min, area, fixed_sek, add_sek, vat_pct, currency) "
+          "VALUES (1, '2026-11-01', 'dynamic', 60, 'SE3', 1.50, 0.08, 25.0, 'SEK')")
 c.commit()
 EOF
 ```
@@ -251,7 +252,7 @@ To go back to the fixed price, write `'fixed'` in the same statement, or run
 - a row in `tariff_config` has a column `currency`. A row from an earlier version has none, and that means SEK. If it does
   not match `HW_CURRENCY`, the program writes `[CONFIG]` to the log and does not use the row's `fixed_sek` and `add_sek` (they
   would be taken for the wrong currency): it uses the fixed price of `.env` and no surcharge. Write the prices in the new
-  currency and `currency = 'EUR'` into the row to use it:
+  currency and `currency = 'EUR'` into the row to use it (an `INSERT OR REPLACE` replaces the whole row, so give it `currency` too):
   `UPDATE tariff_config SET currency = 'EUR', fixed_sek = 0.15, add_sek = 0.0 WHERE id = 1;`.
 
 The numbers already stored (`historical_kwh`, the measurements and `daily_stats`) are energy and never change with the
@@ -260,7 +261,7 @@ euro, also for the old periods.
 
 **How `dynamic` works**
 
-- The module reads the price of the current slot from the table `spot_prices` (60 or 15 minutes, see `interval_min`). It takes
+- The module reads the price of the current slot from the table `spot_prices` (`spot_prices_eur` with EUR) (60 or 15 minutes, see `interval_min`). It takes
   the newest price at or before the slot. A price older than `HW_TARIFF_MAX_SLOT_AGE_HOURS` (36 h) does not count.
 - If it finds no price, it fetches the prices of today and tomorrow from `https://www.elprisetjustnu.se/api/v1/prices/` for the
   zone in `area`, and tries again. It fetches at most once in `HW_TARIFF_SYNC_COOLDOWN` seconds (300 s). The service returns a
@@ -282,7 +283,7 @@ most work:
 
 1. **Use `fixed`.** No code. Set `fixed_sek` to your price, and change it by hand when the price changes:
    `UPDATE tariff_config SET fixed_sek = 0.95 WHERE id = 1;`.
-2. **Fill `spot_prices` yourself.** No change of the program. Run a script (for example from cron, once a day when the prices of
+2. **Fill `spot_prices` yourself** (`spot_prices_eur(slot_key, eur_per_kwh)` with `HW_CURRENCY=EUR`). No change of the program. Run a script (for example from cron, once a day when the prices of
    tomorrow are out) that writes one row for each slot, in the format below. The program only reads the table. When a slot has no
    row, it still asks the Swedish service, logs `[SPOT_ERR]` and uses `fixed_sek` for that slot, so keep the table filled ahead.
 3. **Replace the fetch.** Change the function `fetch_day_spots(db_path, area, day_str)` in `tariff_mod.py`. `sync_spots` calls it
@@ -305,7 +306,7 @@ def fetch_day_spots(db_path, area, day_str):
         for it in items:
             slot_key = ...  # "YYYY-MM-DD HH:MM": the local time at the start of the slot
             price = ...     # per kWh, before add_sek and VAT, in the currency you want to show
-            c.execute("INSERT OR REPLACE INTO spot_prices(slot_key, sek_per_kwh) VALUES(?,?)", (slot_key, float(price)))
+            c.execute("INSERT OR REPLACE INTO spot_prices(slot_key, sek_per_kwh) VALUES(?,?)", (slot_key, float(price)))  # spot_prices_eur(slot_key, eur_per_kwh) with EUR
         c.commit()
     finally:
         c.close()
