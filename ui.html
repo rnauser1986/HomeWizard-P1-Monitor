@@ -200,7 +200,7 @@ keys.forEach((k,ki)=>{const pts=[];rows.forEach((r,i)=>{const n=nv(r[k]);if(n===
 const x=rows.length===1?(pl+w/2):(pl+(i/(rows.length-1))*w),y=by-Math.max(0,Math.min(1,(n-minV)/span))*h;pts.push({x,y,i});});
 if(pts.length>1)el('path',{d:pts.map((pt0,idx)=>(idx===0||pts[idx-1].i!==pt0.i-1?'M':'L')+pt0.x.toFixed(1)+','+pt0.y.toFixed(1)).join(' '),fill:'none',stroke:cols[ki],strokeWidth:1.8,'stroke-width':1.8},elSvg);pts.forEach((p,idx)=>{if((idx===0||pts[idx-1].i!==p.i-1)&&(idx===pts.length-1||pts[idx+1].i!==p.i+1))el('circle',{cx:p.x,cy:p.y,r:1.8,fill:cols[ki]},elSvg);});});
 const last=rows[rows.length-1]||{},hEl=document.getElementById(hdrId);
-if(hEl){const f=keys.map(k=>last[k]!=null?Number(last[k]).toFixed(1):'-');
+if(hEl){const f=keys.map(k=>{const n=nv(last[k]);return n!==null?n.toFixed(1):'-';});
 hEl.innerHTML='<span style="color:#e879f9">'+f[0]+'</span> <span style="color:#c084fc">'+f[1]+'</span> <span style="color:#38bdf8">'+f[2]+'</span> <span style="color:#94a3b8;font-size:12px;font-weight:400">'+unit+'</span>';}
 const xt=Math.min(8,rows.length);
 for(let i=0;i<xt;i++){const idx=Math.min(rows.length-1,Math.round((i/Math.max(1,xt-1))*(rows.length-1)));
