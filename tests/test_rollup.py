@@ -178,6 +178,24 @@ class OlderTableTests(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM daily_stats").fetchone()[0], 2)
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM daily_stats WHERE kwh_first IS NULL").fetchone()[0], 0)
 
+    def test_a_row_without_counters_is_counted_from_the_samples_until_it_is_upgraded(self):
+        """The window after the columns are added and before the old rows are filled must not count a day twice."""
+        conn = sqlite3.connect(self.path)
+        self.addCleanup(conn.close)
+        for column in ("kwh_first", "kwh_last"):
+            conn.execute(f"ALTER TABLE daily_stats ADD COLUMN {column} REAL")
+        conn.commit()
+        days = self.rollup.days_with_live(conn.cursor())
+        self.assertEqual(round(sum(d["kwh"] + d["gap_kwh"] for d in days), 3), 3.5)   # the counter went from 1000.0 to 1003.5
+
+    def test_a_failed_upgrade_of_the_old_rows_does_not_stop_the_new_days(self):
+        conn = self.collector.init_db(self.path)
+        self.addCleanup(conn.close)
+        conn.execute("DELETE FROM daily_stats WHERE day_local > ?", (self.day,))
+        conn.commit()
+        with mock.patch.object(self.rollup, "fill_counters", side_effect=sqlite3.OperationalError("locked")):
+            self.assertEqual(self.rollup.fill_missing(conn), 1)
+
     def test_a_second_start_changes_nothing(self):
         self.collector.init_db(self.path).close()
         conn = self.collector.init_db(self.path)

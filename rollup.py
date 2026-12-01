@@ -69,6 +69,13 @@ def days_with_live(cur):
     Normally the collector has filled every finished day, so only today is counted. If it has not (it was stopped, or the
     table is new), the views still give the right answer, only slower."""
     days = read_days(cur)
+    for i, d in enumerate(days):
+        if d["kwh_first"] is None or d["kwh_last"] is None:
+            # A row from an earlier version that is not upgraded yet has no counters. Count that day from the samples.
+            stats = day_stats(cur, d["day_local"])
+            if stats:
+                stats["day_local"] = d["day_local"]
+                days[i] = stats
     today = cur.execute("SELECT date('now','localtime')").fetchone()[0]
     day = date.fromisoformat(days[-1]["day_local"]) + timedelta(days=1) if days else None
     if day is None:
@@ -119,7 +126,10 @@ def fill_missing(c):
     """Write a row for each finished day after the last row, up to yesterday. Return the number of days written.
 
     The first run on an old database writes every day of the history. The next runs write one day."""
-    fill_counters(c)
+    try:
+        fill_counters(c)
+    except sqlite3.Error:
+        c.rollback()   # the new days are still written, and the old rows are tried again at the next call
     cur = c.cursor()
     last = cur.execute("SELECT MAX(day_local) FROM daily_stats").fetchone()[0]
     if last:
