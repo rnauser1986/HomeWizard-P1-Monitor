@@ -93,7 +93,7 @@ class DailyStatsTests(unittest.TestCase):
         finally:
             conn.close()
 
-    def run_loop(self, days, passes, build_result=0):
+    def run_loop(self, days, passes, build_result=0, now=None):
         """Run the loop for some passes. Each call of date.today() gives the next of the days."""
         class StopLoop(Exception):
             pass
@@ -113,6 +113,7 @@ class DailyStatsTests(unittest.TestCase):
              mock.patch.object(self.mod, "poll_once"), \
              mock.patch.object(self.mod, "build_daily_stats", return_value=build_result) as build, \
              mock.patch.object(self.mod, "date", fake_date), \
+             mock.patch.object(self.mod.time, "monotonic", side_effect=(lambda: next(now, 1000.0)) if now else (lambda: 0.0)), \
              mock.patch.object(self.mod.time, "sleep", sleep), \
              mock.patch("builtins.print"):
             with self.assertRaises(StopLoop):
@@ -125,10 +126,10 @@ class DailyStatsTests(unittest.TestCase):
         build = self.run_loop([a, a, b, b, b, b, b], passes=3)
         self.assertEqual(build.call_count, 1)
 
-    def test_a_failed_fill_is_tried_again_in_the_next_pass(self):
+    def test_a_failed_fill_is_tried_again_after_five_minutes(self):
         a, b = "day-a", "day-b"
-        build = self.run_loop([a, b, b, b, b, b, b, b], passes=3, build_result=None)
-        self.assertEqual(build.call_count, 3)
+        build = self.run_loop([a] + [b] * 10, passes=4, build_result=None, now=iter([0.0, 0.0, 100.0, 1000.0, 1000.0]))
+        self.assertEqual(build.call_count, 2)   # not again within five minutes
 
     def test_nothing_is_written_while_the_day_stays_the_same(self):
         build = self.run_loop(["day-a"] * 6, passes=3)

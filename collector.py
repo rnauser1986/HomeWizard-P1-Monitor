@@ -226,15 +226,19 @@ def main():
         print(describe_start(), flush=True)
         warn_if_not_set_up()
         day = date.today()
+        retry_at = 0.0
         while True:
             try:
                 poll_once(conn)
             except Exception as e:
                 print(f"[POLL_ERR] {e}", flush=True)
                 check_stale(DB_PATH)
-            if date.today() != day and build_daily_stats(conn) is not None:
-                # After a failure the day stays the old one, so the next pass tries again.
-                day = date.today()
+            if date.today() != day and time.monotonic() >= retry_at:
+                if build_daily_stats(conn) is not None:
+                    day = date.today()
+                else:
+                    # After a failure the day stays the old one, and the next try is in five minutes.
+                    retry_at = time.monotonic() + 300
 
             time.sleep(POLL_INTERVAL_SEC)
     finally:

@@ -144,6 +144,20 @@ class OutageAndSummerTimeTests(unittest.TestCase):
         self.assertGreater(max(d["gap_kwh"] for d in days), 0.02)    # the stop is in a gap
 
 
+class GapTests(unittest.TestCase):
+    def test_a_day_without_a_counter_does_not_lose_the_use_around_it(self):
+        rollup = fresh("rollup")
+        days = [{"kwh_first": 10.0, "kwh_last": 11.0}, {"kwh_first": None, "kwh_last": None}, {"kwh_first": 15.0, "kwh_last": 16.0}]
+        rollup.add_gaps(days)
+        self.assertEqual([d["gap_kwh"] for d in days], [0.0, 0.0, 4.0])
+
+    def test_a_counter_that_goes_down_gives_no_gap(self):
+        rollup = fresh("rollup")
+        days = [{"kwh_first": 10.0, "kwh_last": 11.0}, {"kwh_first": 2.0, "kwh_last": 3.0}]
+        rollup.add_gaps(days)
+        self.assertEqual(days[1]["gap_kwh"], 0.0)
+
+
 class GroupTests(unittest.TestCase):
     def setUp(self):
         self.rollup = fresh("rollup")

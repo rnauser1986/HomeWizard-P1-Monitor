@@ -90,13 +90,14 @@ def add_gaps(days):
 
     A day counts its own highest minus lowest counter, so the use over midnight, or over a stop of the collector, would be lost
     without this. The gap goes to the later day, so a month holds the use up to its first sample too."""
-    prev = None
+    last = None   # the last counter seen. A day without a counter does not reset it.
     for d in days:
         gap = 0.0
-        if prev is not None and prev["kwh_last"] is not None and d["kwh_first"] is not None:
-            gap = max(0.0, round(d["kwh_first"] - prev["kwh_last"], 3))
+        if last is not None and d["kwh_first"] is not None:
+            gap = max(0.0, round(d["kwh_first"] - last, 3))
         d["gap_kwh"] = gap
-        prev = d
+        if d["kwh_last"] is not None:
+            last = d["kwh_last"]
 
 
 def fill_missing(c):
@@ -123,8 +124,8 @@ def fill_missing(c):
                 (day.isoformat(),) + tuple(stats[k] for k in COLUMNS),
             )
             written += 1
+            c.commit()   # one day at a time, so a failure keeps the days that are done
         day += timedelta(days=1)
-    c.commit()
     return written
 
 
