@@ -65,7 +65,7 @@ fast local storage. WAL does not work well on a network mount.
 | `tariff_config` | `id` (always 1), `start_date`, `mode` (`fixed`, `dynamic`), `interval_min` (15, 60), `area`, `fixed_sek`, `add_sek`, `vat_pct` | The price settings. An empty table means the defaults from `.env`. |
 | `spot_prices` | `slot_key` (`YYYY-MM-DD HH:MM`), `sek_per_kwh` | A cache of the spot prices (`elprisetjustnu.se` for the Swedish zones). See [Price and tariff](#price-and-tariff). |
 | `measurements_minute` | `minute_utc` (`YYYY-MM-DDTHH:MM:00`), `n`, the lowest and highest voltage and the highest current of each phase, the highest power and spread between phases with the time of each, the sums and counts for the average voltages, and the counts of samples over each limit | One row for each minute, made from `measurements`. The power quality page reads it. See Power quality. |
-| `daily_stats` | `day_local` (`YYYY-MM-DD`), `kwh`, `v1_avg` to `v3_avg`, `a1_max` to `a3_max`, `n_pos`, `sb_p15_w`, `updated_at` | One row for each finished local day, made from `measurements` by `rollup.py`. The month and year views read it. `n_pos` is the number of samples with a positive power, `sb_p15_w` their 15th percentile (the standby power of the day). |
+| `daily_stats` | `day_local` (`YYYY-MM-DD`), `kwh`, `kwh_first`, `kwh_last`, `v1_avg` to `v3_avg`, `a1_max` to `a3_max`, `n_pos`, `sb_p15_w`, `updated_at` | One row for each finished local day, made from `measurements` by `rollup.py`. The month and year views read it. `n_pos` is the number of samples with a positive power, `sb_p15_w` their 15th percentile (the standby power of the day). |
 | `measurements_minute_meta` | `key`, `value` | The power and spread limits the counts in `measurements_minute` were made for. |
 
 **Rules**
@@ -808,9 +808,13 @@ request. Where a test can show the gap, it is an `expectedFailure` test until th
    (`month_kwh`, `year_kwh`) still take the highest and lowest counter over the whole period, so they slow down as the table grows. They
    could read the first and last counter of the period through the index on `ts_utc`. A day that the collector did not write (it was
    stopped over midnight) is counted from the samples until the collector has written it, so the views stay right but slower.
-   The kWh of a month is the sum of its days, so the small use between the last sample of one day and the first of the next is not
-   counted. The standby power of a month or year is the average of the daily values weighted by their samples with a positive power,
-   not the percentile of the whole period.
+   The kWh of a month is the sum of its days plus the use between the last counter of one day and the first of the next (also over a
+   stop of the collector), so it equals the highest minus the lowest counter of the month, except for the first day of the data.
+   Voltage and current for the month and year views leave out imported rows (`csv_import`) and are the average of the daily average
+   voltages (a day counts as much as any other, so the value can differ by 0.1 V from the average of all samples) and the highest
+   daily maximum current. The standby power of a month or year is the average of the daily values weighted by their samples with a
+   positive power, not the percentile of the whole period. The first start on an old database writes every day of the history before the
+   first poll, which can take a while on a database of many millions of rows.
 10. **The database only grows.** Nothing deletes or shrinks old rows, and each row keeps the whole `raw_json`. A rule that keeps
     the full rows for some months and then only the columns the pages use, or an archive, would stop the growth. It breaks the
     rule that the program never changes a measurement, so it needs a decision.

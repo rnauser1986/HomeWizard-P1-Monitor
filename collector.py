@@ -97,6 +97,7 @@ def _create_schema(c):
     CREATE TABLE IF NOT EXISTS daily_stats (
         day_local TEXT PRIMARY KEY,
         kwh REAL,
+        kwh_first REAL, kwh_last REAL,
         v1_avg REAL, v2_avg REAL, v3_avg REAL,
         a1_max REAL, a2_max REAL, a3_max REAL,
         n_pos INTEGER,
@@ -123,13 +124,14 @@ def build_minutes(c):
 
 def build_daily_stats(c):
     """Write the totals of the finished days that are not in daily_stats yet. A failure only costs the speed of the month and
-    year views, which then count the missing days from the samples, so it never stops the collector."""
+    year views, which then count the missing days from the samples, so it never stops the collector.
+    Returns the number of days written, or None when it failed."""
     try:
         n = rollup.fill_missing(c)
     except Exception as exc:
         c.rollback()
         print(f"[START] collector: the daily totals could not be made, the views count from the samples: {exc}", flush=True)
-        return 0
+        return None
     if n:
         print(f"[START] collector: wrote the totals of {n} days", flush=True)
     return n
@@ -230,9 +232,9 @@ def main():
             except Exception as e:
                 print(f"[POLL_ERR] {e}", flush=True)
                 check_stale(DB_PATH)
-            if date.today() != day:
+            if date.today() != day and build_daily_stats(conn) is not None:
+                # After a failure the day stays the old one, so the next pass tries again.
                 day = date.today()
-                build_daily_stats(conn)
 
             time.sleep(POLL_INTERVAL_SEC)
     finally:

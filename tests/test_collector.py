@@ -76,7 +76,7 @@ class DailyStatsTests(unittest.TestCase):
         conn = mock.MagicMock()
         with mock.patch.object(self.mod.rollup, "fill_missing", side_effect=sqlite3.OperationalError("locked")), \
              mock.patch("builtins.print") as printed:
-            self.assertEqual(self.mod.build_daily_stats(conn), 0)
+            self.assertIsNone(self.mod.build_daily_stats(conn))
         conn.rollback.assert_called_once()
         self.assertIn("[START]", str(printed.call_args.args[0]))
 
@@ -93,7 +93,7 @@ class DailyStatsTests(unittest.TestCase):
         finally:
             conn.close()
 
-    def run_loop(self, days, passes):
+    def run_loop(self, days, passes, build_result=0):
         """Run the loop for some passes. Each call of date.today() gives the next of the days."""
         class StopLoop(Exception):
             pass
@@ -111,7 +111,7 @@ class DailyStatsTests(unittest.TestCase):
         with mock.patch.object(self.mod, "init_db", return_value=mock.MagicMock()), \
              mock.patch.object(self.mod, "warn_if_not_set_up"), \
              mock.patch.object(self.mod, "poll_once"), \
-             mock.patch.object(self.mod, "build_daily_stats") as build, \
+             mock.patch.object(self.mod, "build_daily_stats", return_value=build_result) as build, \
              mock.patch.object(self.mod, "date", fake_date), \
              mock.patch.object(self.mod.time, "sleep", sleep), \
              mock.patch("builtins.print"):
@@ -124,6 +124,11 @@ class DailyStatsTests(unittest.TestCase):
         # today() is read once before the loop, once in each pass, and once more after a change.
         build = self.run_loop([a, a, b, b, b, b, b], passes=3)
         self.assertEqual(build.call_count, 1)
+
+    def test_a_failed_fill_is_tried_again_in_the_next_pass(self):
+        a, b = "day-a", "day-b"
+        build = self.run_loop([a, b, b, b, b, b, b, b], passes=3, build_result=None)
+        self.assertEqual(build.call_count, 3)
 
     def test_nothing_is_written_while_the_day_stays_the_same(self):
         build = self.run_loop(["day-a"] * 6, passes=3)

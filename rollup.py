@@ -7,7 +7,7 @@ from config import POLL_INTERVAL_SEC
 # Rows that came from a CSV import hold no meter counter that can be trusted, so the day totals leave them out.
 NOT_IMPORT = "(raw_json IS NULL OR raw_json NOT LIKE '%source%csv_import%')"
 RANGE = "ts_utc >= ? AND ts_utc < ?"
-COLUMNS = ("kwh", "v1_avg", "v2_avg", "v3_avg", "a1_max", "a2_max", "a3_max", "n_pos", "sb_p15_w")
+COLUMNS = ("kwh", "kwh_first", "kwh_last", "v1_avg", "v2_avg", "v3_avg", "a1_max", "a2_max", "a3_max", "n_pos", "sb_p15_w")
 
 
 def day_bounds(cur, start_date, length):
@@ -26,7 +26,7 @@ def day_stats(cur, day):
     """The totals of one local day 'YYYY-MM-DD' as a dict with the keys in COLUMNS. None when the day has no rows."""
     bounds = day_bounds(cur, day, "+1 day")
     row = cur.execute(
-        "SELECT COUNT(*), ROUND(MAX(total_power_import_kwh)-MIN(total_power_import_kwh),3),"
+        "SELECT COUNT(*), ROUND(MAX(total_power_import_kwh)-MIN(total_power_import_kwh),3), MIN(total_power_import_kwh), MAX(total_power_import_kwh),"
         "ROUND(AVG(active_voltage_l1_v),1), ROUND(AVG(active_voltage_l2_v),1), ROUND(AVG(active_voltage_l3_v),1),"
         "ROUND(MAX(active_current_l1_a),2), ROUND(MAX(active_current_l2_a),2), ROUND(MAX(active_current_l3_a),2) "
         "FROM measurements WHERE " + RANGE + " AND " + NOT_IMPORT,
@@ -34,7 +34,7 @@ def day_stats(cur, day):
     ).fetchone()
     if not row[0]:
         return None
-    out = dict(zip(COLUMNS[:7], (float(row[1] or 0.0),) + tuple(row[2:])))
+    out = dict(zip(COLUMNS[:9], (float(row[1] or 0.0),) + tuple(row[2:])))
     # The standby power is the 15th percentile of the positive power values, as in the period views.
     base = " FROM measurements WHERE active_power_w > 0 AND " + RANGE + " AND " + NOT_IMPORT
     n = cur.execute("SELECT COUNT(*)" + base, bounds).fetchone()[0]
@@ -81,7 +81,22 @@ def days_with_live(cur):
             stats["day_local"] = day.isoformat()
             days.append(stats)
         day += timedelta(days=1)
+    add_gaps(days)
     return days
+
+
+def add_gaps(days):
+    """Give each day the energy used between the last counter of the day before and its own first counter ("gap_kwh").
+
+    A day counts its own highest minus lowest counter, so the use over midnight, or over a stop of the collector, would be lost
+    without this. The gap goes to the later day, so a month holds the use up to its first sample too."""
+    prev = None
+    for d in days:
+        gap = 0.0
+        if prev is not None and prev["kwh_last"] is not None and d["kwh_first"] is not None:
+            gap = max(0.0, round(d["kwh_first"] - prev["kwh_last"], 3))
+        d["gap_kwh"] = gap
+        prev = d
 
 
 def fill_missing(c):
@@ -122,7 +137,7 @@ def group(days, width):
         groups.setdefault(d["day_local"][:width], []).append(d)
     out = {}
     for key, items in groups.items():
-        item = {"kwh": round(sum(d["kwh"] or 0.0 for d in items), 3)}
+        item = {"kwh": round(sum((d["kwh"] or 0.0) + d.get("gap_kwh", 0.0) for d in items), 3)}
         for i in (1, 2, 3):
             vs = [d["v%d_avg" % i] for d in items if d["v%d_avg" % i] is not None]
             amps = [d["a%d_max" % i] for d in items if d["a%d_max" % i] is not None]

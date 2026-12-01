@@ -1,4 +1,6 @@
+import os
 import sqlite3
+import time
 import unittest
 from unittest import mock
 
@@ -97,6 +99,51 @@ class FillMissingTests(unittest.TestCase):
         self.assertEqual(self.rollup.fill_missing(conn), 0)
 
 
+class OutageAndSummerTimeTests(unittest.TestCase):
+    """A month equals the highest minus the lowest counter, also over a stop and on the days summer time changes."""
+
+    def setUp(self):
+        old = os.environ.get("TZ")
+        os.environ["TZ"] = "Europe/Stockholm"
+        time.tzset()
+
+        def restore():
+            if old is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = old
+            time.tzset()
+
+        self.addCleanup(restore)
+        self.rollup = fresh("rollup")
+        from datetime import datetime, timezone
+        rows, kwh = [], 500.0
+        start = datetime(2026, 3, 27, 0, 0, tzinfo=timezone.utc)
+        for i in range(0, 6 * 24 * 3):          # six days, every 20 minutes
+            ts = start + timedelta(minutes=20 * i)
+            if datetime(2026, 3, 28, 20, 0, tzinfo=timezone.utc) <= ts < datetime(2026, 3, 29, 7, 0, tzinfo=timezone.utc):
+                kwh += 0.02                      # the collector was stopped: the counter still runs
+                continue
+            kwh += 0.02
+            rows.append({"ts": ts, "w": 100.0, "kwh": kwh})
+        self.path = make_db(rows)
+        self.conn = sqlite3.connect(self.path)
+        self.addCleanup(self.conn.close)
+
+    def test_a_day_counts_the_same_rows_as_the_old_expression_when_summer_time_changes(self):
+        for day in ("2026-03-28", "2026-03-29", "2026-03-30"):
+            old = self.conn.execute("SELECT ROUND(MAX(total_power_import_kwh)-MIN(total_power_import_kwh),3), COUNT(*) FROM measurements WHERE date(ts_utc,'localtime')=?", (day,)).fetchone()
+            new = self.rollup.day_stats(self.conn.cursor(), day)
+            self.assertEqual((new["kwh"], new["n_pos"]), old, day)
+
+    def test_the_days_and_the_gaps_add_up_to_the_counter_of_the_period(self):
+        days = self.rollup.days_with_live(self.conn.cursor())
+        total = round(sum(d["kwh"] + d["gap_kwh"] for d in days), 3)
+        first, last = self.conn.execute("SELECT MIN(total_power_import_kwh), MAX(total_power_import_kwh) FROM measurements").fetchone()
+        self.assertEqual(total, round(last - first, 3))
+        self.assertGreater(max(d["gap_kwh"] for d in days), 0.02)    # the stop is in a gap
+
+
 class GroupTests(unittest.TestCase):
     def setUp(self):
         self.rollup = fresh("rollup")
@@ -169,10 +216,10 @@ class ViewTests(unittest.TestCase):
         conn.commit()
         self.assertEqual(self.views(), before)
 
-    def test_the_total_is_the_sum_of_the_days(self):
-        # Six days of 1.5 kWh. Dates fall in one or two months, the year view holds all of them.
+    def test_the_total_is_the_highest_minus_the_lowest_counter(self):
+        # The days are apart, so the use between them is in the total too.
         points = self.api.history("year", {})["points"]
-        self.assertEqual(round(sum(p["val"] for p in points), 3), 9.0)
+        self.assertEqual(round(sum(p["val"] for p in points), 3), 81.5)
 
     def test_a_missing_table_gives_the_same_answer(self):
         before = self.views()
