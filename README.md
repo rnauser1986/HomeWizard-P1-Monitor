@@ -181,7 +181,7 @@ explained in "Alarms" in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md#alarms).
 The pages show a cost next to the energy. The cost is the energy of the period times a price per kWh, and the price comes from one
 of two modes:
 
-- **`fixed`** (the default): one price all the time, `HW_DEFAULT_FIXED_SEK` (1.5 SEK per kWh in `.env.example`). Use it for a
+- **`fixed`** (the default): one price all the time, `HW_DEFAULT_FIXED_PRICE` (1.5 per kWh in `.env.example`, in the currency of `HW_CURRENCY`: `SEK` or `EUR`). Use it for a
   contract with a fixed price. Change the number to your own price.
 - **`dynamic`**: the spot price of the current hour or quarter, fetched from `elprisetjustnu.se`. It works for the four
   **Swedish** zones (`SE1` to `SE4`) only. Use it for a contract that follows the market.

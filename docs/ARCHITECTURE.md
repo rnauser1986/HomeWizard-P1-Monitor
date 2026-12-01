@@ -189,7 +189,7 @@ its memory stays small. It catches every exception and prints `[SIGNAL_ERR] ...`
 
 ## Price and tariff
 
-The pages show a cost in SEK next to the energy. The cost is the energy of the period times a price per kWh. `tariff_mod.py`
+The pages show a cost next to the energy, in SEK or, with `HW_CURRENCY=EUR`, in EUR. The cost is the energy of the period times a price per kWh. `tariff_mod.py`
 gives that price with `effective_rate(cur, db_path)`. There are two modes:
 
 | Mode | The price per kWh |
@@ -207,7 +207,8 @@ the same surcharge and VAT gives 0.725.
 | Column | `.env` default | Meaning |
 | --- | --- | --- |
 | `mode` | | `fixed` or `dynamic`. Without a row: `fixed`. |
-| `fixed_sek` | `HW_DEFAULT_FIXED_SEK` (1.5) | The fixed price per kWh, before surcharge and VAT. It is also the price when a spot price is missing. |
+| `fixed_sek` | `HW_DEFAULT_FIXED_PRICE` (1.5, or 0.15 with EUR) | The fixed price per kWh, before surcharge and VAT, in the currency of `HW_CURRENCY`. It is also the price when a spot price is missing. The old name `HW_DEFAULT_FIXED_SEK` still works. |
+| `currency` | `HW_CURRENCY` (SEK) | The currency of `fixed_sek` and `add_sek`: `SEK` or `EUR`. No value means SEK. A row in another currency than `HW_CURRENCY` is not used for the two prices: the log says `[CONFIG]` and the program uses the fixed price of `.env` and no surcharge. |
 | `add_sek` | | A surcharge per kWh before VAT, for example the margin of the supplier. Without a row: 0. |
 | `vat_pct` | | VAT in percent. Without a row: 25. |
 | `start_date` | `HW_TARIFF_START_DATE` (2026-11-01) | The days before this date always use the fixed price, also in `dynamic` mode. |
@@ -236,6 +237,26 @@ EOF
 
 To go back to the fixed price, write `'fixed'` in the same statement, or run
 `UPDATE tariff_config SET mode = 'fixed' WHERE id = 1;`.
+
+**Euro instead of kronor.** Set `HW_CURRENCY=EUR` in `.env` and restart both services. Then:
+
+- the pages say `EUR` where they said `SEK` (the page is changed on its way out, before the language pack, so a pack needs the
+  texts `EUR`, `Month EUR` and `MONTH EUR` too: `lang/sv.json` has them),
+- the fixed price is `HW_DEFAULT_FIXED_PRICE` (0.15 when it is not set),
+- the spot prices are fetched in euro (`EUR_per_kWh` of the same service) and kept in their own table `spot_prices_eur`
+  (`slot_key`, `eur_per_kwh`), so the kronor you have are not mixed with them. The service only has the Swedish zones `SE1`
+  to `SE4`, so the zone is still Swedish. For a zone elsewhere, see the next section,
+- the field names of the JSON answers (`day_sek`, `month_sek`, `sek` and so on) stay as they are, so a script that reads them
+  keeps working. Their numbers are in the chosen currency,
+- a row in `tariff_config` has a column `currency`. A row from an earlier version has none, and that means SEK. If it does
+  not match `HW_CURRENCY`, the program writes `[CONFIG]` to the log and does not use the row's `fixed_sek` and `add_sek` (they
+  would be taken for the wrong currency): it uses the fixed price of `.env` and no surcharge. Write the prices in the new
+  currency and `currency = 'EUR'` into the row to use it:
+  `UPDATE tariff_config SET currency = 'EUR', fixed_sek = 0.15, add_sek = 0.0 WHERE id = 1;`.
+
+The numbers already stored (`historical_kwh`, the measurements and `daily_stats`) are energy and never change with the
+currency. A cost is always the energy of the period times the current price, so after the change every cost on the pages is in
+euro, also for the old periods.
 
 **How `dynamic` works**
 
@@ -295,8 +316,8 @@ The rules of the contract, for the second and third way:
 - **One row for each slot:** `slot_key` is `YYYY-MM-DD HH:MM` in the **local time of the host** (the lookup uses SQLite
   `'localtime'`, so set the time zone of the host). The minutes are `00` for `interval_min` 60, and `00`, `15`, `30` and `45` for 15.
   `sek_per_kwh` is a price per **kWh**. Many services give a price per MWh: divide by 1000.
-- **The currency is a label.** The column and the pages say SEK, but the number is shown as it is. To show another currency, change
-  the text `SEK` in `ui.html`.
+- **The currency is a label.** The pages say SEK or EUR (`HW_CURRENCY`), but the number is shown as it is. For another currency
+  than the two, change the text `SEK` in `ui.html`.
 - **The function never raises** and logs `[SPOT_ERR]` with the day, the area and the kind of error. It must not log the text of
   an answer that holds anything private. Use only the standard library (`urllib`), as the rest of the program does.
 - **The price service needs a way out.** A firewall or a router rule that blocks outgoing traffic must allow the new host.
@@ -537,7 +558,8 @@ the log only.
 | `HW_PQ_MAX_HOURS` | 720 | The longest window the server allows, in hours (1 to 720) |
 | `HW_PRICE_AREA` | `SE3` | Bidding zone `SE1` to `SE4` |
 | `HW_TARIFF_START_DATE` | `2026-11-01` | Before this date the fixed price always applies |
-| `HW_DEFAULT_FIXED_SEK` | 1.5 | Fixed price in SEK per kWh, and the fallback price |
+| `HW_CURRENCY` | `SEK` | `SEK` or `EUR`: the currency of the prices and the costs, see [Price and tariff](#price-and-tariff) |
+| `HW_DEFAULT_FIXED_PRICE` | 1.5 (0.15 with EUR) | Fixed price per kWh in that currency, and the fallback price. The old name `HW_DEFAULT_FIXED_SEK` still works |
 | `HW_TARIFF_SYNC_COOLDOWN` | 300 | Fewest seconds between two fetches of the spot prices |
 | `HW_TARIFF_MAX_SLOT_AGE_HOURS` | 36 | A spot price older than this is not used |
 

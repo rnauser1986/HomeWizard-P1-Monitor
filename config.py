@@ -82,6 +82,13 @@ PQ_MAX_HOURS = max(1, min(int(os.getenv("HW_PQ_MAX_HOURS", "720")), 720))
 # Electricity price and tariff
 DEFAULT_PRICE_AREA = os.getenv("HW_PRICE_AREA", "SE3")
 DEFAULT_TARIFF_START_DATE = os.getenv("HW_TARIFF_START_DATE", "2026-11-01")
-DEFAULT_FIXED_SEK = float(os.getenv("HW_DEFAULT_FIXED_SEK", "1.5"))
+# The currency of the prices and the costs: SEK or EUR. Another value is SEK, and the log says so.
+CURRENCY = os.getenv("HW_CURRENCY", "SEK").strip().upper() or "SEK"
+CURRENCY_PROBLEM = None
+if CURRENCY not in ("SEK", "EUR"):
+    CURRENCY_PROBLEM = f"HW_CURRENCY={CURRENCY!r} is not SEK or EUR, the prices stay in SEK"
+    CURRENCY = "SEK"
+# The fixed price per kWh in the chosen currency. HW_DEFAULT_FIXED_SEK is the old name and still works.
+DEFAULT_FIXED_PRICE = float(os.getenv("HW_DEFAULT_FIXED_PRICE") or os.getenv("HW_DEFAULT_FIXED_SEK") or ("0.15" if CURRENCY == "EUR" else "1.5"))
 TARIFF_SYNC_COOLDOWN_SEC = int(os.getenv("HW_TARIFF_SYNC_COOLDOWN", "300"))
 TARIFF_MAX_SLOT_AGE_HOURS = int(os.getenv("HW_TARIFF_MAX_SLOT_AGE_HOURS", "36"))

@@ -84,7 +84,8 @@ def _create_schema(c):
         area TEXT,
         fixed_sek REAL,
         add_sek REAL,
-        vat_pct REAL
+        vat_pct REAL,
+        currency TEXT
     )
     """)
     c.execute("""
@@ -93,6 +94,15 @@ def _create_schema(c):
         sek_per_kwh REAL NOT NULL
     )
     """)
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS spot_prices_eur (
+        slot_key TEXT PRIMARY KEY,
+        eur_per_kwh REAL NOT NULL
+    )
+    """)
+    # The currency of the prices of tariff_config. A table from an earlier version has none, and that means SEK.
+    if "currency" not in {row[1] for row in c.execute("PRAGMA table_info(tariff_config)")}:
+        c.execute("ALTER TABLE tariff_config ADD COLUMN currency TEXT")
     # One row for each finished local day. The collector fills it (rollup.py). The month and year views read it.
     c.execute("""
     CREATE TABLE IF NOT EXISTS daily_stats (
