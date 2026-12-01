@@ -4,13 +4,14 @@ import sqlite3
 import sys
 import time
 import urllib.request
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from alarm_imbalance import check_imbalance
 from alarm_phase_amp import check_phase_amp
 from alarm_spike import check_spike
 from alarm_stale import check_stale
 from alarm_voltage import check_voltage
+import rollup
 from pq_data import sync_minutes, update_minute
 from config import (
     DB_PATH,
@@ -31,6 +32,7 @@ def init_db(db_path):
         _create_schema(c)
         normalize_timestamps(c)
         build_minutes(c)
+        build_daily_stats(c)
     except BaseException:
         c.close()
         raise
@@ -90,6 +92,19 @@ def _create_schema(c):
         sek_per_kwh REAL NOT NULL
     )
     """)
+    # One row for each finished local day. The collector fills it (rollup.py). The month and year views read it.
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS daily_stats (
+        day_local TEXT PRIMARY KEY,
+        kwh REAL,
+        kwh_first REAL, kwh_last REAL,
+        v1_avg REAL, v2_avg REAL, v3_avg REAL,
+        a1_max REAL, a2_max REAL, a3_max REAL,
+        n_pos INTEGER,
+        sb_p15_w REAL,
+        updated_at TEXT
+    )
+    """)
     c.commit()
 
 
@@ -104,6 +119,21 @@ def build_minutes(c):
         return 0
     if n:
         print(f"[START] collector: made the minute table from {n} samples", flush=True)
+    return n
+
+
+def build_daily_stats(c):
+    """Write the totals of the finished days that are not in daily_stats yet. A failure only costs the speed of the month and
+    year views, which then count the missing days from the samples, so it never stops the collector.
+    Returns the number of days written, or None when it failed."""
+    try:
+        n = rollup.fill_missing(c)
+    except Exception as exc:
+        c.rollback()
+        print(f"[START] collector: the daily totals could not be made, the views count from the samples: {exc}", flush=True)
+        return None
+    if n:
+        print(f"[START] collector: wrote the totals of {n} days", flush=True)
     return n
 
 
@@ -195,12 +225,20 @@ def main():
     try:
         print(describe_start(), flush=True)
         warn_if_not_set_up()
+        day = date.today()
+        retry_at = 0.0
         while True:
             try:
                 poll_once(conn)
             except Exception as e:
                 print(f"[POLL_ERR] {e}", flush=True)
                 check_stale(DB_PATH)
+            if date.today() != day and time.monotonic() >= retry_at:
+                if build_daily_stats(conn) is not None:
+                    day = date.today()
+                else:
+                    # After a failure the day stays the old one, and the next try is in five minutes.
+                    retry_at = time.monotonic() + 300
 
             time.sleep(POLL_INTERVAL_SEC)
     finally:
