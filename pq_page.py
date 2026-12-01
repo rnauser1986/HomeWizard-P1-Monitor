@@ -61,8 +61,8 @@ async function loadPq(h) {
     `<div class="card"><div style="font-size:12px;color:#94a3b8">CURRENT PEAKS ≥20 A (${d.hours ?? curH}h)</div><div style="font-size:20px;font-weight:700;margin-top:4px;color:${(a.high_a_cnt||0)>0?"#f59e0b":"#34d399"}">${a.high_a_cnt??0}</div><div class="sub">L1: ${a.high_a_l1_cnt??0} · L2: ${a.high_a_l2_cnt??0} · L3: ${a.high_a_l3_cnt??0}</div></div>`;
   const ser = d.series || [];
   const imbOf = r => {
-    const vals = [r.a1_max, r.a2_max, r.a3_max].map(Number).filter(Number.isFinite);
-    return vals.length ? (Math.max(...vals) - Math.min(...vals)) : 0;
+    const vals = [r.a1_max, r.a2_max, r.a3_max].filter(x => x !== null && x !== undefined).map(Number).filter(Number.isFinite);
+    return vals.length >= 2 ? (Math.max(...vals) - Math.min(...vals)) : null;
   };
   document.getElementById("pts-lbl").textContent = ser.length + " samples";
   const svgV = document.getElementById("svg-v"), svgA = document.getElementById("svg-a"), svgW = document.getElementById("svg-w"), svgDv = document.getElementById("svg-dv");
@@ -74,7 +74,18 @@ async function loadPq(h) {
   }
   const W = 1200, pL = 48, pR = 48, pT = 16, pB = 24, pw = W - pL - pR;
   const xOf = i => pL + (ser.length === 1 ? pw / 2 : (i / (ser.length - 1)) * pw);
-  const pl = (fn, yfn, c, w) => `<polyline fill='none' stroke='${c}' stroke-width='${w}' points='${ser.map((r,i)=>xOf(i).toFixed(1)+","+yfn(fn(r)).toFixed(1)).join(" ")}'/>`;
+  const pl = (fn, yfn, c, w) => {
+    const segs = []; let cur = [];
+    ser.forEach((r, i) => {
+      const raw = fn(r), v = (raw === null || raw === undefined) ? NaN : Number(raw);
+      if (Number.isFinite(v)) cur.push(xOf(i).toFixed(1) + "," + yfn(v).toFixed(1));
+      else if (cur.length) { segs.push(cur); cur = []; }
+    });
+    if (cur.length) segs.push(cur);
+    return segs.map(g => g.length === 1
+      ? `<circle cx='${g[0].split(",")[0]}' cy='${g[0].split(",")[1]}' r='1.5' fill='${c}'/>`
+      : `<polyline fill='none' stroke='${c}' stroke-width='${w}' points='${g.join(" ")}'/>`).join("");
+  };
   const ph = 250 - pT - pB;
   const vph = 175 - pT - pB, aph = 155 - pT - pB;
   const yV = v => pT + vph - ((Math.min(245, Math.max(200, Number(v || 230))) - 200) / 45) * vph;
@@ -158,35 +169,35 @@ async function loadPq(h) {
 
       let body = "";
       if (kind === "v") {
-        const ys = [cy1(r.v1), cy1(r.v2), cy1(r.v3)];
+        const ys = [r.v1, r.v2, r.v3].map(x => x == null ? NaN : cy1(x));
         dots.forEach((d, i) => {
           d.setAttribute("cx", gx);
           d.setAttribute("cy", Number.isFinite(ys[i]) ? ys[i].toFixed(1) : String(pT));
-          d.setAttribute("visibility", "visible");
+          d.setAttribute("visibility", Number.isFinite(ys[i]) ? "visible" : "hidden");
         });
         body = `<div><span style='color:#38bdf8'>L1: ${r.v1 ?? "-"} V</span> · <span style='color:#a78bfa'>L2: ${r.v2 ?? "-"} V</span> · <span style='color:#34d399'>L3: ${r.v3 ?? "-"} V</span></div>`;
       } else if (kind === "a") {
-        const ys = [cy1(r.a1_max), cy1(r.a2_max), cy1(r.a3_max)];
-        dots.forEach((d, i) => { d.setAttribute("cx", gx); d.setAttribute("cy", Number.isFinite(ys[i]) ? ys[i].toFixed(1) : String(pT)); d.setAttribute("visibility", "visible"); });
+        const ys = [r.a1_max, r.a2_max, r.a3_max].map(x => x == null ? NaN : cy1(x));
+        dots.forEach((d, i) => { d.setAttribute("cx", gx); d.setAttribute("cy", Number.isFinite(ys[i]) ? ys[i].toFixed(1) : String(pT)); d.setAttribute("visibility", Number.isFinite(ys[i]) ? "visible" : "hidden"); });
         body = `<div><span style='color:#22d3ee'>A1: ${r.a1_max ?? r.a1 ?? "-"} A</span> · <span style='color:#e879f9'>A2: ${r.a2_max ?? r.a2 ?? "-"} A</span> · <span style='color:#f59e0b'>A3: ${r.a3_max ?? r.a3 ?? "-"} A</span></div>`;
       } else if (kind === "w") {
-        const yw = cy1(r.w_max);
+        const yw = r.w_max == null ? NaN : cy1(r.w_max);
         dots[0].setAttribute("cx", gx);
         dots[0].setAttribute("cy", Number.isFinite(yw) ? yw.toFixed(1) : String(pT));
-        dots[0].setAttribute("visibility", "visible");
+        dots[0].setAttribute("visibility", Number.isFinite(yw) ? "visible" : "hidden");
         body = `<div style='color:#f59e0b'>Max power: ${r.w_max ?? "-"} W</div>`;
       } else if (kind === "imb") {
         const val = imbOf(r);
-        const yi = cy1(val);
+        const yi = val == null ? NaN : cy1(val);
         dots[0].setAttribute("cx", gx);
         dots[0].setAttribute("cy", Number.isFinite(yi) ? yi.toFixed(1) : String(pT));
-        dots[0].setAttribute("visibility", "visible");
-        body = `<div style='color:#fb7185'>Phase imbalance: ${val.toFixed(1)} A</div><div style='color:#94a3b8'>A1: ${r.a1_max ?? r.a1 ?? "-"} A · A2: ${r.a2_max ?? r.a2 ?? "-"} A · A3: ${r.a3_max ?? r.a3 ?? "-"} A</div>`;
+        dots[0].setAttribute("visibility", Number.isFinite(yi) ? "visible" : "hidden");
+        body = `<div style='color:#fb7185'>Phase imbalance: ${val == null ? "-" : val.toFixed(1) + " A"}</div><div style='color:#94a3b8'>A1: ${r.a1_max ?? r.a1 ?? "-"} A · A2: ${r.a2_max ?? r.a2 ?? "-"} A · A3: ${r.a3_max ?? r.a3 ?? "-"} A</div>`;
       } else {
-        const yd = cy1(r.dv_max);
+        const yd = r.dv_max == null ? NaN : cy1(r.dv_max);
         dots[0].setAttribute("cx", gx);
         dots[0].setAttribute("cy", Number.isFinite(yd) ? yd.toFixed(1) : String(pT));
-        dots[0].setAttribute("visibility", "visible");
+        dots[0].setAttribute("visibility", Number.isFinite(yd) ? "visible" : "hidden");
         body = `<div style='color:#38bdf8'>ΔV: ${r.dv_max != null ? Number(r.dv_max).toFixed(1) + " V" : "-"}</div>`;
       }
 
