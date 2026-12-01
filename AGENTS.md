@@ -76,6 +76,7 @@ tariff_mod.py               # Price per kWh: fixed, or spot price from elprisetj
 pq_data.py                  # Power quality numbers, buckets and anomaly list, with a short cache. Also the minute table (measurements_minute) the page reads
 pq_page.py                  # The power quality page (PQ_HTML)
 pq_route.py                 # Optional Flask blueprint. Not used by the program. Needs Flask.
+rollup.py                   # Daily totals: one row in daily_stats for each finished local day. The collector fills it, the month and year views read it
 api_server.py               # The web and API server: pages, /stats, /history, /power-quality, /health
 ui.html                     # The statistics page
 .env.example                # Template for .env. Every setting, with its default
@@ -84,7 +85,7 @@ pyproject.toml              # Settings for ruff, the linter. Not a Python packag
 Dockerfile                  # One image for both programs. Standard library only. Runs as a user that is not root
 docker-compose.yml          # The services collector and api, and the data volume. HW_METER_URL is required
 .dockerignore               # Keeps .env, databases, tests and docs out of the image
-tests/                      # The only test folder. unittest. One file per area (alarms, notify, collector, config, tariff, pq_data, pq_axis, ui_charts, api_server, install, backup_script, systemd_units, docker, repo_rules)
+tests/                      # The only test folder. unittest. One file per area (alarms, notify, collector, config, tariff, rollup, pq_data, pq_axis, ui_charts, api_server, install, backup_script, systemd_units, docker, repo_rules)
   e2e/                      # The check of the Docker package: run.sh, a fake meter and a compose override
 install/
   install.sh                # The install or update on a Debian host: files, units, timer, restart

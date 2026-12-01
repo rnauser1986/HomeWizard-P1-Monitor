@@ -37,7 +37,7 @@ other.
 
 1. `config.py` reads `.env` and the environment. Every other module imports its settings from `config.py`.
 2. `collector.py` sends an HTTP GET to the meter (Local API v1, JSON) every `HW_POLL_INTERVAL_SEC` seconds.
-3. The collector writes the reading to `measurements`, updates the minute row of the reading in `measurements_minute`, then calls the alarm modules.
+3. The collector writes the reading to `measurements`, updates the minute row of the reading in `measurements_minute`, then calls the alarm modules. At the start and when the local day changes it writes the totals of the finished days to `daily_stats` (`rollup.py`).
 4. The alarm modules send messages through `notify_signal.py` (Signal, optional) and write tagged lines to standard output.
 5. `api_server.py` answers page and JSON requests from the database. `tariff_mod.py` gives the price per kWh.
 6. `pq_data.py` and `pq_page.py` give the power quality numbers and page.
@@ -65,6 +65,7 @@ fast local storage. WAL does not work well on a network mount.
 | `tariff_config` | `id` (always 1), `start_date`, `mode` (`fixed`, `dynamic`), `interval_min` (15, 60), `area`, `fixed_sek`, `add_sek`, `vat_pct` | The price settings. An empty table means the defaults from `.env`. |
 | `spot_prices` | `slot_key` (`YYYY-MM-DD HH:MM`), `sek_per_kwh` | A cache of the spot prices (`elprisetjustnu.se` for the Swedish zones). See [Price and tariff](#price-and-tariff). |
 | `measurements_minute` | `minute_utc` (`YYYY-MM-DDTHH:MM:00`), `n`, the lowest and highest voltage and the highest current of each phase, the highest power and spread between phases with the time of each, the sums and counts for the average voltages, and the counts of samples over each limit | One row for each minute, made from `measurements`. The power quality page reads it. See Power quality. |
+| `daily_stats` | `day_local` (`YYYY-MM-DD`), `kwh`, `v1_avg` to `v3_avg`, `a1_max` to `a3_max`, `n_pos`, `sb_p15_w`, `updated_at` | One row for each finished local day, made from `measurements` by `rollup.py`. The month and year views read it. `n_pos` is the number of samples with a positive power, `sb_p15_w` their 15th percentile (the standby power of the day). |
 | `measurements_minute_meta` | `key`, `value` | The power and spread limits the counts in `measurements_minute` were made for. |
 
 **Rules**
@@ -95,8 +96,9 @@ fast local storage. WAL does not work well on a network mount.
 | `history` now / day / week | 1.1 s / 1.9 s / 2.3 s | 0.03 s / 0.03 s / 0.05 s |
 | `history` month / year | 4.9 s / 3.6 s | 3.7 s / 2.4 s |
 
-- **The month and year views still read every row of the year.** They sum, average and group a whole year, so their time grows with
-  the number of rows. See Known gaps.
+- **The month and year views read `daily_stats`** (one row for each finished day) and count only the days that are not in it from
+  the samples, normally only today. The timings above were measured before `daily_stats` and are not measured again.
+  The `/stats` cards still read the samples. See Known gaps.
 - **The database grows.** Each row holds the full `raw_json` (about 750 bytes in the test), so four months were 1.1 GB, about 3 GB
   for a year. The program deletes nothing. See Known gaps.
 - **Energy for a period** is `MAX(total_power_import_kwh) - MIN(total_power_import_kwh)` over the live rows of the period, plus
@@ -422,7 +424,8 @@ just started. The line charts leave a gap for a day without data.
 ![WEEK card: kWh per day, voltage and current per day](images/ui-week.png)
 
 **MONTH.** Bars show the kWh of each month of the selected year, and `<` and `>` change the year. The card itself shows the
-current month. The line charts below show the monthly averages. Months without data leave a gap here too.
+current month. The line charts below show the monthly averages: the average of the daily average voltages and the highest daily
+maximum current. Months without data leave a gap here too.
 
 ![MONTH card: kWh per day](images/ui-month.png)
 
@@ -801,9 +804,13 @@ request. Where a test can show the gap, it is an `expectedFailure` test until th
 8. **Some SQL text is put together from fixed pieces.** `m_kwh` and `calc_standby_from_w` in `api_server.py` take the `WHERE` text
    as an argument, and `pq_data.py` puts the fixed text `DV_EXPR` and the bucket expression into its queries. The callers pass fixed
    text from the code, and every value goes in as a `?` parameter. A caller must never pass text from a request.
-9. **The month and year views read the whole year.** They sum, average and group a year of rows, so with one row for each 10 seconds
-   they take seconds (see Data model). A table of totals for each hour or day, updated by the collector, would make them fast. It
-   is a change of the schema and of the collector, so it needs a decision.
+9. **The `/stats` cards still read the samples.** The month and year views use `daily_stats`, but the month and year numbers in `/stats`
+   (`month_kwh`, `year_kwh`) still take the highest and lowest counter over the whole period, so they slow down as the table grows. They
+   could read the first and last counter of the period through the index on `ts_utc`. A day that the collector did not write (it was
+   stopped over midnight) is counted from the samples until the collector has written it, so the views stay right but slower.
+   The kWh of a month is the sum of its days, so the small use between the last sample of one day and the first of the next is not
+   counted. The standby power of a month or year is the average of the daily values weighted by their samples with a positive power,
+   not the percentile of the whole period.
 10. **The database only grows.** Nothing deletes or shrinks old rows, and each row keeps the whole `raw_json`. A rule that keeps
     the full rows for some months and then only the columns the pages use, or an archive, would stop the growth. It breaks the
     rule that the program never changes a measurement, so it needs a decision.

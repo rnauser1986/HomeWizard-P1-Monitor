@@ -27,7 +27,7 @@ mkdir -p "$APP_DIR" /var/backups/homewizard
 # Copy the application files. Do not copy the tests, the install folder or the .git folder.
 for file in config.py collector.py api_server.py pq_data.py pq_page.py pq_route.py \
             tariff_mod.py notify_signal.py alarm_imbalance.py alarm_phase_amp.py \
-            alarm_spike.py alarm_stale.py alarm_voltage.py ui.html .env.example; do
+            alarm_spike.py alarm_stale.py alarm_voltage.py rollup.py ui.html .env.example; do
     cp "$REPO_DIR/$file" "$APP_DIR/$file"
 done
 

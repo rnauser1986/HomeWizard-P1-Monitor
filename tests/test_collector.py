@@ -40,9 +40,9 @@ class InitDbTests(unittest.TestCase):
         finally:
             conn.close()
 
-    def test_all_four_tables_are_created(self):
+    def test_all_the_tables_are_created(self):
         self.mod.init_db(self.path).close()
-        self.assertTrue({"measurements", "historical_kwh", "tariff_config", "spot_prices"} <= self.tables())
+        self.assertTrue({"measurements", "historical_kwh", "tariff_config", "spot_prices", "daily_stats"} <= self.tables())
 
     def test_the_database_uses_wal_mode(self):
         conn = self.mod.init_db(self.path)
@@ -64,6 +64,70 @@ class InitDbTests(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT kwh FROM historical_kwh").fetchone()[0], 4.2)
         finally:
             conn.close()
+
+
+class DailyStatsTests(unittest.TestCase):
+    """The collector writes the totals of the finished days at the start and when the day changes. It never stops for it."""
+
+    def setUp(self):
+        self.mod = fresh("collector")
+
+    def test_a_failure_is_logged_and_does_not_stop_the_start(self):
+        conn = mock.MagicMock()
+        with mock.patch.object(self.mod.rollup, "fill_missing", side_effect=sqlite3.OperationalError("locked")), \
+             mock.patch("builtins.print") as printed:
+            self.assertEqual(self.mod.build_daily_stats(conn), 0)
+        conn.rollback.assert_called_once()
+        self.assertIn("[START]", str(printed.call_args.args[0]))
+
+    def test_the_start_fills_the_days_that_are_missing(self):
+        path = os.path.join(tempfile.mkdtemp(prefix="hw-test-"), "t.db")
+        conn = self.mod.init_db(path)
+        conn.execute("INSERT INTO measurements (ts_utc, total_power_import_kwh, raw_json) VALUES ('2020-05-05T10:00:00+00:00', 1, '{}')")
+        conn.execute("INSERT INTO measurements (ts_utc, total_power_import_kwh, raw_json) VALUES ('2020-05-05T11:00:00+00:00', 3, '{}')")
+        conn.commit()
+        conn.close()
+        conn = self.mod.init_db(path)
+        try:
+            self.assertEqual(conn.execute("SELECT day_local, kwh FROM daily_stats").fetchall(), [("2020-05-05", 2.0)])
+        finally:
+            conn.close()
+
+    def run_loop(self, days, passes):
+        """Run the loop for some passes. Each call of date.today() gives the next of the days."""
+        class StopLoop(Exception):
+            pass
+
+        todays = iter(days)
+        sleeps = []
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            if len(sleeps) >= passes:
+                raise StopLoop()
+
+        fake_date = mock.MagicMock()
+        fake_date.today.side_effect = lambda: next(todays)
+        with mock.patch.object(self.mod, "init_db", return_value=mock.MagicMock()), \
+             mock.patch.object(self.mod, "warn_if_not_set_up"), \
+             mock.patch.object(self.mod, "poll_once"), \
+             mock.patch.object(self.mod, "build_daily_stats") as build, \
+             mock.patch.object(self.mod, "date", fake_date), \
+             mock.patch.object(self.mod.time, "sleep", sleep), \
+             mock.patch("builtins.print"):
+            with self.assertRaises(StopLoop):
+                self.mod.main()
+        return build
+
+    def test_the_totals_are_written_when_the_day_changes(self):
+        a, b = "day-a", "day-b"
+        # today() is read once before the loop, once in each pass, and once more after a change.
+        build = self.run_loop([a, a, b, b, b, b, b], passes=3)
+        self.assertEqual(build.call_count, 1)
+
+    def test_nothing_is_written_while_the_day_stays_the_same(self):
+        build = self.run_loop(["day-a"] * 6, passes=3)
+        build.assert_not_called()
 
 
 class NormalizeTimestampsTests(unittest.TestCase):

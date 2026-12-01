@@ -6,6 +6,7 @@ from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import rollup
 import tariff_mod
 from config import (
     API_HOST,
@@ -19,6 +20,7 @@ from config import (
 )
 from pq_data import get_power_quality, get_power_quality_summary
 from pq_page import PQ_HTML
+from rollup import day_bounds
 
 
 def conn():
@@ -48,18 +50,6 @@ def cur_keys(cur):
 # The window of a local period as a range on ts_utc. SQLite cannot use the index on ts_utc for
 # date(ts_utc,'localtime')=..., so every query on a period reads the whole table. A range reads only the rows of the period.
 RANGE = "ts_utc >= ? AND ts_utc < ?"
-
-
-def day_bounds(cur, start_date, length):
-    """Return (lo, hi): the UTC text bounds [lo, hi) of a local period, in the format of ts_utc.
-
-    start_date is a local date 'YYYY-MM-DD'. length is a SQLite modifier: '+1 day', '+7 days', '+1 month' or '+1 year'.
-    """
-    row = cur.execute(
-        "SELECT strftime('%Y-%m-%dT%H:%M:%S', ?, 'utc') lo, strftime('%Y-%m-%dT%H:%M:%S', ?, ?, 'utc') hi",
-        (start_date, start_date, length),
-    ).fetchone()
-    return row["lo"], row["hi"]
 
 
 def m_kwh(cur, where_sql, params=()):
@@ -204,7 +194,7 @@ def month_label(ym):
     return f"{ms.get(x[1], x[1])} {x[0]}" if len(x) == 2 else ym
 
 
-def build_phases(cur, p, qs):
+def build_phases(cur, p, qs, days=None):
     if p in ("now", "day"):
         if p == "now":
             d_sel = cur.execute("SELECT date('now','localtime') d").fetchone()["d"]
@@ -238,30 +228,19 @@ def build_phases(cur, p, qs):
             item = rm.get(d) or {}
             out.append({"label": lbls[i], "v1": item.get("v1"), "v2": item.get("v2"), "v3": item.get("v3"), "a1": item.get("a1"), "a2": item.get("a2"), "a3": item.get("a3")})
         return out
+    if days is None:
+        days = rollup.days_with_live(cur)
     if p == "month":
         off = int_arg(qs, "offset", 0, -3650, 0)
         yr = cur.execute("SELECT strftime('%Y',date('now','localtime','start of year',?||' years')) y", (off,)).fetchone()["y"]
-        qrows = cur.execute(
-            "SELECT strftime('%Y-%m',ts_utc,'localtime') AS m,"
-            "ROUND(AVG(active_voltage_l1_v),1) AS v1,ROUND(AVG(active_voltage_l2_v),1) AS v2,ROUND(AVG(active_voltage_l3_v),1) AS v3,"
-            "ROUND(MAX(active_current_l1_a),2) AS a1,ROUND(MAX(active_current_l2_a),2) AS a2,ROUND(MAX(active_current_l3_a),2) AS a3 "
-            "FROM measurements WHERE " + RANGE + " GROUP BY m",
-            day_bounds(cur, yr + "-01-01", "+1 year"),
-        ).fetchall()
-        rm = {r["m"]: dict(r) for r in qrows}
+        rm = rollup.group([d for d in days if d["day_local"].startswith(yr + "-")], 7)
         out = []
         for m in range(1, 13):
-            ym_k = f"{yr}-{m:02d}"
-            item = rm.get(ym_k) or {}
-            out.append({"label": month_label(ym_k).split()[0], "v1": item.get("v1"), "v2": item.get("v2"), "v3": item.get("v3"), "a1": item.get("a1"), "a2": item.get("a2"), "a3": item.get("a3")})
+            item = rm.get(f"{yr}-{m:02d}") or {}
+            out.append({"label": month_label(f"{yr}-{m:02d}").split()[0], "v1": item.get("v1"), "v2": item.get("v2"), "v3": item.get("v3"), "a1": item.get("a1"), "a2": item.get("a2"), "a3": item.get("a3")})
         return out
-    qrows = cur.execute(
-        "SELECT strftime('%Y',ts_utc,'localtime') AS y,"
-        "ROUND(AVG(active_voltage_l1_v),1) AS v1,ROUND(AVG(active_voltage_l2_v),1) AS v2,ROUND(AVG(active_voltage_l3_v),1) AS v3,"
-        "ROUND(MAX(active_current_l1_a),2) AS a1,ROUND(MAX(active_current_l2_a),2) AS a2,ROUND(MAX(active_current_l3_a),2) AS a3 "
-        "FROM measurements GROUP BY y ORDER BY y ASC"
-    ).fetchall()
-    return [dict(dict(r), label=r["y"]) for r in qrows]
+    rm = rollup.group(days, 4)
+    return [{"label": y, "v1": i["v1"], "v2": i["v2"], "v3": i["v3"], "a1": i["a1"], "a2": i["a2"], "a3": i["a3"]} for y, i in sorted(rm.items())]
 
 
 def calc_standby(pts_list, rate):
@@ -335,14 +314,12 @@ def _history(c, p, qs):
     if p == "month":
         off = int_arg(qs, "offset", 0, -3650, 0)
         yr_sel = cur.execute("SELECT strftime('%Y',date('now','localtime','start of year',?||' years')) y", (off,)).fetchone()["y"]
-        y_bounds = day_bounds(cur, yr_sel + "-01-01", "+1 year")
-        rows = cur.execute("SELECT strftime('%Y-%m',ts_utc,'localtime') k,ROUND(MAX(total_power_import_kwh)-MIN(total_power_import_kwh),3) v FROM measurements WHERE " + RANGE + " AND (raw_json IS NULL OR raw_json NOT LIKE '%source%csv_import%') GROUP BY k ORDER BY k", y_bounds).fetchall()
+        days = [d for d in rollup.days_with_live(cur) if d["day_local"].startswith(yr_sel + "-")]
+        by_month = rollup.group(days, 7)
         hm = h_map(cur, "month")
         for k, v in h_map(cur, "day").items():
             hm[k[:7]] = round(hm.get(k[:7], 0.0) + v, 3)
-        totals = {}
-        for r in rows:
-            totals[r["k"]] = round(totals.get(r["k"], 0.0) + float(r["v"] or 0.0), 3)
+        totals = {k: i["kwh"] for k, i in by_month.items()}
         for k, v in hm.items():
             if k.startswith(yr_sel + "-"):
                 totals[k] = round(totals.get(k, 0.0) + float(v or 0.0), 3)
@@ -352,20 +329,21 @@ def _history(c, p, qs):
             val = round(totals.get(ym_k, 0.0), 3)
             pts.append({"label": month_label(ym_k), "date_lbl": month_label(ym_k), "val": val, "sek": round(val * rate, 2)})
         mkwh = round(sum(x["val"] for x in pts), 3)
-        ph = build_phases(cur, p, qs)
-        sb_w, sb_kwh = calc_standby_from_w(cur, RANGE, y_bounds)
-        return {"period": "month", "chart": "bar", "unit": "kWh", "offset": off, "year": yr_sel, "month_label": yr_sel, "total_kwh": mkwh, "total_sek": round(mkwh * rate, 2), "standby_w": sb_w, "standby_kwh": sb_kwh, "points": pts, "phases": ph}
+        ph = build_phases(cur, p, qs, days)
+        sb = rollup.group(days, 0).get("", {})
+        return {"period": "month", "chart": "bar", "unit": "kWh", "offset": off, "year": yr_sel, "month_label": yr_sel, "total_kwh": mkwh, "total_sek": round(mkwh * rate, 2), "standby_w": sb.get("standby_w", 0), "standby_kwh": sb.get("standby_kwh", 0.0), "points": pts, "phases": ph}
     if p == "year":
-        rows = cur.execute("SELECT strftime('%Y',ts_utc,'localtime') k,ROUND(MAX(total_power_import_kwh)-MIN(total_power_import_kwh),3) v FROM measurements WHERE (raw_json IS NULL OR raw_json NOT LIKE '%source%csv_import%') GROUP BY k ORDER BY k").fetchall()
+        days = rollup.days_with_live(cur)
+        by_year = rollup.group(days, 4)
         ym = h_map(cur, "year")
         for k, v in h_map(cur, "month").items():
             ym[k[:4]] = round(ym.get(k[:4], 0.0) + v, 3)
         for k, v in h_map(cur, "day").items():
             ym[k[:4]] = round(ym.get(k[:4], 0.0) + v, 3)
-        pts = merge_sorted({r["k"]: float(r["v"] or 0.0) for r in rows}, ym, rate)
-        ph = build_phases(cur, p, qs)
-        sb_w, sb_kwh = calc_standby_from_w(cur, "1=1", ())
-        return {"period": "year", "chart": "bar", "unit": "kWh", "standby_w": sb_w, "standby_kwh": sb_kwh, "points": pts, "phases": ph}
+        pts = merge_sorted({k: i["kwh"] for k, i in by_year.items()}, ym, rate)
+        ph = build_phases(cur, p, qs, days)
+        sb = rollup.group(days, 0).get("", {})
+        return {"period": "year", "chart": "bar", "unit": "kWh", "standby_w": sb.get("standby_w", 0), "standby_kwh": sb.get("standby_kwh", 0.0), "points": pts, "phases": ph}
     return {"period": p, "chart": "bar", "unit": "kWh", "points": []}
 
 

@@ -1,0 +1,187 @@
+import sqlite3
+import unittest
+from unittest import mock
+
+from tests.helpers import fresh, make_db, timedelta, utc_now
+
+
+def day_rows(now, days_ago, base_kwh):
+    """Four rows in the middle of a day (UTC noon plus a few hours, so they are one local day in any time zone)."""
+    noon = (now - timedelta(days=days_ago)).replace(hour=10, minute=0, second=0, microsecond=0)
+    out = []
+    for i, (w, v, a) in enumerate([(100.0, 230.0, 1.0), (200.0, 232.0, 4.0), (300.0, 234.0, 2.0), (400.0, 236.0, 3.0)]):
+        out.append({"ts": noon + timedelta(minutes=10 * i), "w": w, "v1": v, "v2": v, "v3": v, "a1": a, "a2": a, "a3": a, "kwh": base_kwh + 0.5 * i})
+    return out
+
+
+class DayStatsTests(unittest.TestCase):
+    def setUp(self):
+        self.rollup = fresh("rollup")
+        self.now = utc_now()
+        self.path = make_db(day_rows(self.now, 3, 1000.0))
+        self.conn = sqlite3.connect(self.path)
+        self.addCleanup(self.conn.close)
+        self.day = self.conn.execute("SELECT date(?, 'localtime')", ((self.now - timedelta(days=3)).replace(hour=10).isoformat(),)).fetchone()[0]
+
+    def test_a_day_has_its_energy_voltage_current_and_standby(self):
+        s = self.rollup.day_stats(self.conn.cursor(), self.day)
+        self.assertEqual(s["kwh"], 1.5)
+        self.assertEqual(s["v1_avg"], 233.0)
+        self.assertEqual(s["a1_max"], 4.0)
+        self.assertEqual(s["n_pos"], 4)
+        self.assertEqual(s["sb_p15_w"], 100.0)   # the 15th percentile of 4 values is the lowest
+
+    def test_a_day_without_rows_has_no_totals(self):
+        self.assertIsNone(self.rollup.day_stats(self.conn.cursor(), "2001-01-01"))
+
+    def test_imported_rows_are_left_out(self):
+        self.conn.execute("INSERT INTO measurements (ts_utc, total_power_import_kwh, active_power_w, raw_json) VALUES (?, 9999, 5, '{\"source\": \"csv_import\"}')",
+                          ((self.now - timedelta(days=3)).replace(hour=10, minute=5).isoformat(),))
+        self.conn.commit()
+        s = self.rollup.day_stats(self.conn.cursor(), self.day)
+        self.assertEqual((s["kwh"], s["n_pos"], s["sb_p15_w"]), (1.5, 4, 100.0))
+
+    def test_a_day_that_has_only_imported_rows_has_no_totals(self):
+        self.conn.execute("INSERT INTO measurements (ts_utc, total_power_import_kwh, raw_json) VALUES ('2001-01-01T10:00:00+00:00', 1, '{\"source\": \"csv_import\"}')")
+        self.assertIsNone(self.rollup.day_stats(self.conn.cursor(), "2001-01-01"))
+
+    def test_a_day_without_positive_power_has_no_standby(self):
+        self.conn.execute("UPDATE measurements SET active_power_w = 0")
+        s = self.rollup.day_stats(self.conn.cursor(), self.day)
+        self.assertEqual((s["n_pos"], s["sb_p15_w"]), (0, None))
+
+
+class FillMissingTests(unittest.TestCase):
+    def setUp(self):
+        self.rollup = fresh("rollup")
+        self.now = utc_now()
+        rows = []
+        for ago, base in ((5, 1000.0), (4, 1002.0), (2, 1004.0), (0, 1006.0)):   # nothing three days ago
+            rows += day_rows(self.now, ago, base)
+        self.path = make_db(rows)
+        self.conn = sqlite3.connect(self.path)
+        self.addCleanup(self.conn.close)
+
+    def stored(self):
+        return [r[0] for r in self.conn.execute("SELECT day_local FROM daily_stats ORDER BY day_local")]
+
+    def test_every_finished_day_with_data_is_written_and_today_is_not(self):
+        self.assertEqual(self.rollup.fill_missing(self.conn), 3)
+        self.assertEqual(len(self.stored()), 3)
+        today = self.conn.execute("SELECT date('now','localtime')").fetchone()[0]
+        self.assertNotIn(today, self.stored())
+
+    def test_a_second_run_writes_nothing(self):
+        self.rollup.fill_missing(self.conn)
+        self.assertEqual(self.rollup.fill_missing(self.conn), 0)
+
+    def test_a_new_day_is_added_after_the_last_row(self):
+        self.rollup.fill_missing(self.conn)
+        self.conn.executemany("INSERT INTO measurements (ts_utc, total_power_import_kwh, active_power_w, raw_json) VALUES (?,?,?, '{}')",
+                              [((self.now - timedelta(days=1)).replace(hour=10, minute=m).isoformat(), 1005.0 + m / 100, 50.0) for m in (0, 10)])
+        self.conn.commit()
+        self.assertEqual(self.rollup.fill_missing(self.conn), 1)
+        self.assertEqual(len(self.stored()), 4)
+
+    def test_a_row_that_is_there_is_not_changed(self):
+        self.rollup.fill_missing(self.conn)
+        self.conn.execute("UPDATE daily_stats SET kwh = 42")
+        self.conn.commit()
+        self.rollup.fill_missing(self.conn)
+        self.assertEqual({r[0] for r in self.conn.execute("SELECT kwh FROM daily_stats")}, {42.0})
+
+    def test_an_empty_database_writes_nothing(self):
+        path = make_db()
+        conn = sqlite3.connect(path)
+        self.addCleanup(conn.close)
+        self.assertEqual(self.rollup.fill_missing(conn), 0)
+
+
+class GroupTests(unittest.TestCase):
+    def setUp(self):
+        self.rollup = fresh("rollup")
+
+    def day(self, key, kwh, v, a, n, sb):
+        return {"day_local": key, "kwh": kwh, "v1_avg": v, "v2_avg": v, "v3_avg": v, "a1_max": a, "a2_max": a, "a3_max": a, "n_pos": n, "sb_p15_w": sb}
+
+    def test_a_month_adds_energy_averages_voltage_and_takes_the_highest_current(self):
+        g = self.rollup.group([self.day("2026-11-01", 2.0, 230.0, 5.0, 10, 100.0), self.day("2026-11-02", 3.0, 234.0, 9.0, 30, 200.0), self.day("2026-12-01", 1.0, 228.0, 2.0, 5, 50.0)], 7)
+        self.assertEqual(g["2026-11"]["kwh"], 5.0)
+        self.assertEqual((g["2026-11"]["v1"], g["2026-11"]["a1"]), (232.0, 9.0))
+        self.assertEqual(g["2026-12"]["kwh"], 1.0)
+
+    def test_standby_power_is_weighted_by_the_samples_of_each_day(self):
+        with mock.patch.object(self.rollup, "POLL_INTERVAL_SEC", 10):
+            g = self.rollup.group([self.day("2026-11-01", 1, 230, 1, 360, 100.0), self.day("2026-11-02", 1, 230, 1, 1080, 200.0)], 7)["2026-11"]
+        self.assertEqual(g["standby_w"], 175)                 # (100*360 + 200*1080) / 1440
+        self.assertEqual(g["standby_kwh"], round(0.1 * 1 + 0.2 * 3, 2))
+
+    def test_a_day_without_voltage_or_standby_gives_none_and_zero(self):
+        g = self.rollup.group([self.day("2026-11-01", 1.0, None, None, 0, None)], 7)["2026-11"]
+        self.assertEqual((g["v1"], g["a1"], g["standby_w"], g["standby_kwh"]), (None, None, 0, 0.0))
+
+
+class ViewTests(unittest.TestCase):
+    """The month and year views give the same answer from daily_stats and from the samples, and the days that
+    are not in the table are counted from the samples."""
+
+    def setUp(self):
+        self.api = fresh("api_server")
+        self.now = utc_now()
+        rows = []
+        for ago in (40, 12, 11, 2, 1, 0):
+            rows += day_rows(self.now, ago, 1000.0 + 2 * (40 - ago))
+        self.path = make_db(rows)
+        patcher = mock.patch.object(self.api, "DB", self.path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def fill(self):
+        import collector
+        collector.init_db(self.path).close()
+
+    def views(self):
+        return {p: self.api.history(p, {}) for p in ("month", "year")}
+
+    def test_the_table_gives_the_same_views_as_the_samples(self):
+        before = self.views()
+        self.fill()
+        conn = sqlite3.connect(self.path)
+        self.addCleanup(conn.close)
+        self.assertGreaterEqual(conn.execute("SELECT COUNT(*) FROM daily_stats").fetchone()[0], 5)
+        self.assertEqual(self.views(), before)
+
+    def test_the_views_do_not_read_the_samples_of_a_finished_day_that_is_in_the_table(self):
+        self.fill()
+        conn = sqlite3.connect(self.path)
+        self.addCleanup(conn.close)
+        conn.execute("UPDATE daily_stats SET kwh = 1000 WHERE day_local = (SELECT MAX(day_local) FROM daily_stats)")
+        conn.commit()
+        total = sum(p["val"] for p in self.api.history("year", {})["points"])
+        self.assertGreater(total, 1000)
+
+    def test_a_finished_day_that_is_not_in_the_table_is_counted_from_the_samples(self):
+        self.fill()
+        conn = sqlite3.connect(self.path)
+        self.addCleanup(conn.close)
+        before = self.views()
+        conn.execute("DELETE FROM daily_stats WHERE day_local = (SELECT MAX(day_local) FROM daily_stats)")
+        conn.commit()
+        self.assertEqual(self.views(), before)
+
+    def test_the_total_is_the_sum_of_the_days(self):
+        # Six days of 1.5 kWh. Dates fall in one or two months, the year view holds all of them.
+        points = self.api.history("year", {})["points"]
+        self.assertEqual(round(sum(p["val"] for p in points), 3), 9.0)
+
+    def test_a_missing_table_gives_the_same_answer(self):
+        before = self.views()
+        conn = sqlite3.connect(self.path)
+        conn.execute("DROP TABLE daily_stats")
+        conn.commit()
+        conn.close()
+        self.assertEqual(self.views(), before)
+
+
+if __name__ == "__main__":
+    unittest.main()
