@@ -422,12 +422,12 @@ just started. The line charts leave a gap for a day without data.
 ![WEEK card: kWh per day, voltage and current per day](images/ui-week.png)
 
 **MONTH.** Bars show the kWh of each month of the selected year, and `<` and `>` change the year. The card itself shows the
-current month. The line charts below show the monthly averages. Months without data are drawn as 0 here too.
+current month. The line charts below show the monthly averages. Months without data leave a gap here too.
 
 ![MONTH card: kWh per day](images/ui-month.png)
 
 **YEAR.** One bar for each year that has data. The line charts below connect the yearly averages. With only two years they are
-a straight line from 0, which says nothing yet.
+a short line, which says nothing yet.
 
 ![YEAR card: kWh per month](images/ui-year.png)
 

@@ -18,7 +18,8 @@ function el(t, a) {
   calls.push(o);
   return o;
 }
-const document = {getElementById() { return {innerHTML: ''}; }};
+const hdr = {innerHTML: ''};
+const document = {getElementById() { return hdr; }};
 %SRC%
 const svg = {getBoundingClientRect() { return {width: 960, left: 0}; }, setAttribute() {}, set innerHTML(v) {}};
 const keys = ['v1', 'v2', 'v3'];
@@ -40,6 +41,7 @@ const out = {};
 // A: gaps in the middle and at the end, row 0 valid
 const A = [3, 4, 5, 7, 8, 9].map(i => [i, 'v1']);
 out.a = run(rowsOf(10, A));
+out.header = hdr.innerHTML;
 // B: the first row is missing, and L3 has no value at all
 out.b = run(rowsOf(6, [[0, 'v1']].concat([0, 1, 2, 3, 4, 5].map(i => [i, 'v3']))));
 // C: one single row
@@ -100,6 +102,11 @@ class DrawMultiGaps(unittest.TestCase):
     def test_a_single_row_is_drawn_as_dots(self):
         self.assertEqual(self.res["c"]["paths"], [])
         self.assertEqual(self.res["c"]["dots"], 3)
+
+    def test_header_shows_a_dash_for_a_missing_last_value(self):
+        # The last row has no L1 value: the header must show '-', not '0.0'.
+        self.assertIn('>-</span>', self.res["header"])
+        self.assertNotIn('0.0', self.res["header"])
 
     def test_hover_shows_no_dot_for_a_missing_value(self):
         self.assertEqual(self.res["hoverMissing"], 0)
