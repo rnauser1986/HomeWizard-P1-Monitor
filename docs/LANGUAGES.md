@@ -32,6 +32,13 @@ two-letter code of the language as the file name (`es.json`, `de.json`).
    translation with other fields is not used and the English text is shown.
 4. Set `HW_LANG=es` and restart.
 
+Rules for a translation:
+
+- Do not use a quote (`'` or `"`), a backtick, a backslash, `${` or `<` in it. The texts sit inside the code of the page, and one of
+  these would break the page. The program leaves such a text out and says so in the log (`[CONFIG] ...`). Write a plain
+  apostrophe as a typographic one if the language needs it.
+- The names of the days and months must be one word, because the page cuts the label at the first space.
+
 Example of three lines in `es.json`:
 
 ```json

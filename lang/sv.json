@@ -70,5 +70,9 @@
   "HomeWizard warning: phase L{phase} voltage < {limit:.0f} V (now {now:.1f} V, lowest {lowest:.1f} V; L1={v1} V, L2={v2} V, L3={v3} V)": "HomeWizard varning: fas L{phase} spänning < {limit:.0f} V (nu {now:.1f} V, lägst {lowest:.1f} V; L1={v1} V, L2={v2} V, L3={v3} V)",
   "HomeWizard warning: phase L{phase} voltage > {limit:.0f} V (now {now:.1f} V, highest {highest:.1f} V; L1={v1} V, L2={v2} V, L3={v3} V)": "HomeWizard varning: fas L{phase} spänning > {limit:.0f} V (nu {now:.1f} V, högst {highest:.1f} V; L1={v1} V, L2={v2} V, L3={v3} V)",
   "HomeWizard warning: no new measurement data for {mins} min (latest: {latest})": "HomeWizard varning: ingen ny mätdata på {mins} min (senaste: {latest})",
-  "HomeWizard info: new measurement data received again": "HomeWizard info: ny mätdata har kommit igen"
+  "HomeWizard info: new measurement data received again": "HomeWizard info: ny mätdata har kommit igen",
+  "MONTH SEK": "MÅNAD KR",
+  "PHASE": "FAS",
+  "Range Δ": "Spridning Δ",
+  "Max current": "Max ström"
 }

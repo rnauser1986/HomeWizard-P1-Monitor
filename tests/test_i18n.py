@@ -64,6 +64,12 @@ class PackFileTests(unittest.TestCase):
             self.assertEqual(got, {}, code)
             self.assertIn("not a language code", problem, code)
 
+    def test_a_text_that_would_break_a_page_is_left_out_and_logged(self):
+        text = json.dumps({"Day": "it's", "Week": "a\\b", "Month": "<b>", "Year": "ok", ">Time<": ">Tid<", "Now": "x${y}", "Sat": "a\"b", "Sun": "`"})
+        got, problem = self.i18n.load_pack("xx", self.write("xx.json", text))
+        self.assertEqual(got, {"Year": "ok", ">Time<": ">Tid<"})
+        self.assertIn("6 texts", problem)
+
     def test_the_two_packs_that_come_with_the_program_are_good(self):
         for code in ("en", "sv"):
             got, problem = self.i18n.load_pack(code)

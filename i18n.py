@@ -27,7 +27,20 @@ def load_pack(code, lang_dir=LANG_DIR):
         return {}, f"there is no language pack {path}, the pages stay English"
     except (OSError, ValueError) as exc:
         return {}, f"the language pack {path} cannot be used ({exc}), the pages stay English"
+    bad = [k for k, v in pack.items() if _breaks_page(k, v)]
+    for k in bad:
+        del pack[k]
+    if bad:
+        return pack, f"{len(bad)} texts of {path} are left out because they hold a quote, a backslash, ${{ or < that would break the page, for example {bad[0]!r}"
     return pack, None
+
+
+def _breaks_page(key, value):
+    """A text goes into the code of a page, often inside a JavaScript string. A quote, a backslash, a backtick or ${ in it
+    would break the page, and < could close a script. A key that holds the character itself may have it in its value."""
+    if not key:
+        return True
+    return any(ch in value and ch not in key for ch in ("'", '"', "`", "\\", "${", "<"))
 
 
 PACK, PROBLEM = load_pack(LANGUAGE)
